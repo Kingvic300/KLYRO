@@ -73,7 +73,10 @@ export interface KlyroPayout {
 }
 export interface SwapInput {
   from: { chain: string; asset: string }
-  /** To a Klyro user: chain 'stellar', asset 'USDC', and their account (C…) or Klyro ID as `address`. */
+  /**
+   * To a Klyro user: chain 'stellar', asset 'USDC', and their account (C…) or Klyro ID as `address`. On another network, their Klyro
+   * ID also works if they take payments from anyone there.
+   */
   to: { chain: string; asset: string; address: string }
   /** What the user sends, as decimal text. */
   amount: string
@@ -222,6 +225,26 @@ export interface NairaSettle {
 /** Who gets the USDC of a naira order: an address, such as your customer's wallet, or `{ to: 'app' }` when the money is your own. */
 export type NairaSettleChoice = NairaSettle | { to: 'app' }
 
+/** A network Klyro runs. The lists hold coin names; an empty list means that feature is not available there now. */
+export interface KlyroNetwork {
+  id: string
+  name: string
+  /** The name swaps and naira calls use, such as `eth` for Ethereum. */
+  chain: string
+  /** EVM chain id, or null. */
+  chainId: number | null
+  paused: boolean
+  /** What a Klyro account holds there. `contract` is null for the network's own coin. */
+  assets: { symbol: string; contract: string | null }[]
+  swaps: string[]
+  /** Coins a naira order can deliver there. */
+  nairaIn: string[]
+  /** Coins there that can pay for a naira payout. */
+  nairaOut: string[]
+  /** USDC can be moved from here with /v1/bridge. */
+  usdcBridge: boolean
+}
+
 /** A coin that pays for a naira payout. `refundTo` is an address on `chain`: the coin goes back there if it can't be swapped. */
 export interface PayoutCoin {
   chain: string
@@ -302,6 +325,12 @@ export class KlyroServer {
   async findPaymentRequestByTx(paidTx: string) {
     return (await this.req<{ items: PaymentRequestDetail[] }>('GET', `/v1/connect/payment-requests?paidTx=${encodeURIComponent(paidTx)}`)).items[0] ?? null
   }
+  /* ------------------------------------------------ networks */
+  /** Every network Klyro runs, and what each can do here now. `chain` is what swaps and naira calls take. */
+  async networks() {
+    return (await this.req<{ items: KlyroNetwork[] }>('GET', '/v1/connect/networks')).items
+  }
+
   /* ------------------------------------------------ swaps */
   /** Every coin that can be swapped now; any can be either side. */
   async swapAssets() {
@@ -368,6 +397,13 @@ export class KlyroServer {
     return (await this.req<{ schedule: Schedule }>('POST', `/v1/connect/schedules/${encodeURIComponent(id)}/cancel`)).schedule
   }
   /* ------------------------------------------------ accounts shared with you */
+  /**
+   * Their address and balance on every network, if they agreed with `klyro.shareAccount({ networks: true })`. `address` is null where
+   * they have no account yet; `balances` is null then, and when the network did not answer: never read it as zero.
+   */
+  accountNetworks(addressOrId: string) {
+    return this.req<{ address: string; items: { id: string; name: string; address: string | null; balances: Record<string, string> | null }[] }>('GET', `/v1/connect/accounts/${encodeURIComponent(addressOrId)}/networks`)
+  }
   /** The balance of an account whose owner agreed with `klyro.shareAccount()`. */
   accountBalance(addressOrId: string) {
     return this.req<{ address: string; balances: { USDC: string; XLM: string } }>('GET', `/v1/connect/accounts/${encodeURIComponent(addressOrId)}/balance`)

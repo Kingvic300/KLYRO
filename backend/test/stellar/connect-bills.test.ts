@@ -230,6 +230,27 @@ describe("an account's balance and payments", () => {
     expect((await call('GET', `/accounts/${WALLET}/history`)).json.code).toBe('not_shared')
   })
 
+  it('on every network needs its own yes, which a later, smaller one does not undo', async () => {
+    const read = (key = KEY) => call('GET', `/accounts/${WALLET}/networks`, undefined, key)
+    expect((await read()).json.code).toBe('not_shared')
+    await share(ctx, WALLET, APP)
+    expect((await read()).json.code).toBe('networks_not_shared')
+    expect((await sharedWith(ctx, WALLET)).items).toMatchObject([{ networks: false }])
+    await share(ctx, WALLET, APP, true)
+    await share(ctx, WALLET, APP)
+    expect((await sharedWith(ctx, WALLET)).items).toMatchObject([{ networks: true }])
+    const { json } = await read()
+    expect(json.address).toBe(WALLET)
+    expect(json.items.find((x: { id: string }) => x.id === 'stellar')).toMatchObject({ address: WALLET, balances: { USDC: '12.5', XLM: '0' } })
+    expect((await read(KEY2)).json.code).toBe('not_shared')
+    await unshare(ctx, WALLET, APP)
+    expect((await read()).json.code).toBe('not_shared')
+    // Sharing again after stopping starts from Stellar only.
+    await share(ctx, WALLET, APP)
+    expect((await read()).json.code).toBe('networks_not_shared')
+    await unshare(ctx, WALLET, APP)
+  })
+
   it('list money in and out by page, without private labels', async () => {
     await share(ctx, WALLET, APP)
     // The refund tested above is a payment in too.

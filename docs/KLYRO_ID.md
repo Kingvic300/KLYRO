@@ -41,6 +41,7 @@ There is no separate table of addresses. Klyro already records each wallet's acc
 - **Converted:** any other coin NEAR Intents carries gets a one-time address, and the owner receives USDC on Stellar. The USDC passes through Klyro's paymaster, and the page says so. These orders carry `via_link` and stay out of the owner's lists until money moves.
 - **Stellar from other wallets** goes to Klyro's deposit account with the wallet's memo, then on to the wallet. The page says so, and also offers the C address.
 - **QR codes** hold a bare address on EVM networks. A token request (EIP-681) starts with the token's contract, and a wallet that can't read it may send there.
+- **USDT** is listed where Klyro's wallet holds it (`EvmNet.usdt`, and Solana), with its contract. Optimism has two tokens called USDT: the bridge delivers the older one, so Send does not offer it to an ID there.
 - **Wallet links:** MetaMask and Slush, whose makers document them. Phantom and Trust Wallet have none we could confirm, so people scan or copy.
 - A payment request's id is 12 characters, so a 12-character name is linked as `/pay/@name`.
 
@@ -63,7 +64,7 @@ An ID offers a network only when Klyro runs a wallet there that can also spend, 
 | Ethereum, Arbitrum, Optimism, Polygon, Avalanche | Listed in `EVM_WALLET_NETWORKS` | Fund the paymaster on that chain first: [EVM_MORE_CHAINS.md](EVM_MORE_CHAINS.md) |
 | Sui, Starknet | Configured on the server, and the wallet has an account there | |
 | Bitcoin, Gno.land | Switched on, and the person has made the address on their device | |
-| Solana (SOL and USDC by Klyro ID; the address also takes USDT) | `SOL_WALLETS_ENABLED` is on, and the person has made the address on their phone | The person pays Solana's fee with their own SOL. The program in `contracts/programs/klyro` is not used |
+| Solana (USDC, USDT and SOL) | `SOL_WALLETS_ENABLED` is on, and the person has made the address on their phone | The person pays Solana's fee with their own SOL. The program in `contracts/programs/klyro` is not used |
 
 A new network is one entry in `idNetworks()`: its assets, how to read the wallet's address, and how to check the format.
 

@@ -1193,9 +1193,9 @@ export class StellarService {
   }
 
   async postAccountsByAddressSharedApps(wallet: string, ipHash: string, body: Reader) {
-    const { appId } = body(z.object({ appId: z.string().max(40) }))
-    const r = await share(this.ctx, wallet, appId)
-    await event(this.ctx, { address: wallet, kind: 'session', title: 'An app can now see your balance and payments', detail: { appId }, ipHash })
+    const { appId, networks } = body(z.object({ appId: z.string().max(40), networks: z.boolean().optional() }))
+    const r = await share(this.ctx, wallet, appId, networks)
+    await event(this.ctx, { address: wallet, kind: 'session', title: networks ? 'An app can now see your balances on every network, and your payments' : 'An app can now see your balance and payments', detail: { appId }, ipHash })
     return r
   }
 

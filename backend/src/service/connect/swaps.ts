@@ -27,6 +27,7 @@ import { findKlyroWallet } from '../stellar/klyro-payouts'
 import { memoRequired } from '../stellar/memo-required'
 import { stellarNet } from '../stellar/net'
 import type { DevApp } from './connect'
+import { toKlyroId } from './networks'
 import { tellApp } from './notify'
 import { pageOf, type Page } from './paging'
 import { checkAddress } from './naira-settle'
@@ -49,6 +50,8 @@ export interface Coin {
   chainName: string
   asset: string
   decimals: number
+  /** The token's contract, when it is known. */
+  token?: string
 }
 
 const side = { chain: z.string().trim().toLowerCase().max(20), asset: z.string().trim().toUpperCase().max(12) }
@@ -70,7 +73,7 @@ export function assertSwapsOn(ctx: Ctx) {
 export async function swapCoins(ctx: Ctx): Promise<Coin[]> {
   const { origin } = await catalog(ctx)
   const stellar = (['USDC', 'XLM'] as const).flatMap((asset) => (origin[asset] ? [{ assetId: origin[asset], chain: 'stellar', chainName: 'Stellar', asset, decimals: 7 }] : []))
-  return [...stellar, ...(await sources(ctx)).map((s) => ({ assetId: s.assetId, chain: s.chain, chainName: s.chainName, asset: s.symbol, decimals: s.decimals }))]
+  return [...stellar, ...(await sources(ctx)).map((s) => ({ assetId: s.assetId, chain: s.chain, chainName: s.chainName, asset: s.symbol, decimals: s.decimals, token: s.token }))]
 }
 
 async function coin(ctx: Ctx, coins: Coin[], c: { chain: string; asset: string }) {
@@ -171,7 +174,8 @@ export async function priceSwap(ctx: Ctx, i: SwapAsk, open: boolean) {
   return { from, to, address: klyro?.address ?? i.to.address, klyro: !!klyro, payer, pay: payer ? { asset: from.asset as 'USDC' | 'XLM', amount: fromUnits(amount + onTop), fee: fromUnits(onTop) } : null, deadline, usdIn, usdOut, fee: fmt(fee.toString(), 7), expected: net(q.amountOut), min: net(q.minAmountOut), q }
 }
 
-export async function quoteSwap(ctx: Ctx, i: SwapAsk) {
+export async function quoteSwap(ctx: Ctx, asked: SwapAsk) {
+  const i = await toKlyroId(ctx, asked, () => swapCoins(ctx))
   const { from, to, address, q, usdIn, usdOut, fee, expected, min, pay } = await priceSwap(ctx, i, false)
   return {
     from: { chain: from.chain, asset: from.asset, amount: fmt(q.amountIn, from.decimals), usd: usdIn || null },
@@ -208,10 +212,11 @@ export function publicSwap(o: Row) {
   }
 }
 
-export async function openSwap(ctx: Ctx, app: DevApp, i: SwapAsk & { idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
-  const prior = async () => (await ctx.db.query('select * from app_swaps where app_id = $1 and idempotency_key = $2', [app.id, i.idempotencyKey])).rows[0] as Row | undefined
+export async function openSwap(ctx: Ctx, app: DevApp, asked: SwapAsk & { idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+  const prior = async () => (await ctx.db.query('select * from app_swaps where app_id = $1 and idempotency_key = $2', [app.id, asked.idempotencyKey])).rows[0] as Row | undefined
   const before = await prior()
   if (before) return { swap: publicSwap(before), replayed: true }
+  const i = await toKlyroId(ctx, asked, () => swapCoins(ctx))
   const p = await priceSwap(ctx, i, true)
   const { from, to, usdIn } = p
   let { q, deadline } = p

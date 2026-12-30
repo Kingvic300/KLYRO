@@ -397,13 +397,15 @@ function SharedPanel() {
   return (
     <Panel label="Apps that can see your balance" aside={<Eye className="size-3.5 text-dim" />}>
       <div className="space-y-4 p-5">
-        <p className="text-sm text-dim">These apps can see your balance and payments. They can't move money.</p>
+        <p className="text-sm text-dim">These apps can see what is listed under their name. They can't move money.</p>
         <ul className="divide-y divide-line rounded-xl border border-line">
           {apps.data.items.map((a) => (
             <li key={a.appId} className="flex items-center justify-between gap-3 px-4 py-2.5">
               <div className="min-w-0 text-sm">
                 <p className="truncate">{a.name}</p>
-                <p className="text-xs text-dim">since {new Date(a.since).toLocaleDateString()}</p>
+                <p className="text-xs text-dim">
+                  {a.networks ? 'Your address and balance on every network, and Stellar payments' : 'Your Stellar balance and payments'}, since {new Date(a.since).toLocaleDateString()}
+                </p>
               </div>
               <Button
                 variant="danger"

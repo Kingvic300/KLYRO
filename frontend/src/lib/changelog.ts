@@ -28,6 +28,9 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-30',
     items: [
+      app('added', 'Get paid in USDT with your Klyro ID', 'Your Klyro ID now takes USDT on Base, Monad and the other networks where your wallet holds it. People can pay it from Klyro, or from any wallet with your payment link once you let the link show your other networks.'),
+      { kind: 'added', title: 'Every Klyro network in the API', body: 'GET /networks lists each network, its coins and contracts, and what works there now: swaps, naira in, naira out. GET /accounts/:address/networks gives a person’s address and balance on all of them, once they agree in the popup with shareAccount({ networks: true }). People who agreed before shared Stellar only, and must agree again for the rest.' },
+      { kind: 'added', title: 'Swap to a Klyro ID on any network', body: 'to.address of a swap takes a Klyro ID on networks other than Stellar too, when its owner lets anyone pay them there.' },
       app('changed', 'Only coins that work right now', 'Klyro checks every few minutes which coins can be swapped, and leaves out any that can\'t until they can again. When a network asks for a minimum, such as $100 on Tron, you see it before you send.'),
       app('changed', 'The coins on Home move like real coins', 'They roll, spin and knock into each other, swing from where you hold them, and go where you throw them. Swing the mouse into them to scatter them.'),
       app('added', 'A status page', 'See at klyro.usestakesync.xyz/status whether naira payments, coin swaps, USDC transfers and Stellar are working. If one is not, Klyro also says so on the screens that need it, before you start.'),

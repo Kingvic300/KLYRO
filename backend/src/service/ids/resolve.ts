@@ -42,5 +42,5 @@ export async function resolveOn(ctx: Ctx, q: { name: string; network: string; as
     throw unavailable(`${net.name} is not answering, so the address could not be checked. Try again in a moment.`, 'network_unreachable')
   }
   if (!address) throw new ApiError(404, 'no_address', `${fullId(u.name)} has not set up ${net.name} yet. Pick another network.`)
-  return { id: fullId(u.name), name: u.name, was: u.was ? fullId(u.was) : null, network: net.id, networkName: net.name, assets: net.assets, address, addressType: net.addressType, memo: null }
+  return { id: fullId(u.name), name: u.name, was: u.was ? fullId(u.was) : null, network: net.id, networkName: net.name, assets: net.assets, tokens: net.tokens ?? {}, address, addressType: net.addressType, memo: null }
 }

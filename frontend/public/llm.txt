@@ -271,7 +271,7 @@ Requests:
 | `{ action: 'session', sessionKey, asset, limit, hours, recipient?, label? }` | `{ address, expiresAt }` |
 | `{ action: 'cashout', amount?, asset?: 'USDC' }` | `{ status, orderId }` |
 | `{ action: 'schedule', scheduleId }` | `{ address, scheduleId }`: they approved a schedule your server proposed (see Schedules) |
-| `{ action: 'share' }` | `{ address }`: your server can now read their balance and payments (see Balance and history) |
+| `{ action: 'share', networks? }` | `{ address }`: your server can now read their Stellar balance and payments, and with `networks: true` their address and balance on every network (see Balance and history) |
 
 Errors reject with `code`: `declined` (the user said no), `cancelled` (they closed the window), `popup_blocked`.
 
@@ -297,7 +297,7 @@ To pay a Klyro ID from any wallet, open or link to `https://klyro.usestakesync.x
 
 | Call | Returns |
 | --- | --- |
-| GET /v1/ids/:name/pay | `{ id, name, networks: [{ id, name, assets, chainId, tokens }], convert }`: where the ID takes payments |
+| GET /v1/ids/:name/pay | `{ id, name, networks: [{ id, name, assets, chainId, tokens }], convert }`: where the ID takes payments. `tokens` maps a symbol to its contract, such as USDC and USDT; on an EVM network an asset missing from it is the network's own coin |
 | GET /v1/ids/:name/pay/:network?asset=USDC | `{ address, networkName, assets, deposit }`: ask for each payment, an address can change. On Stellar, `deposit` is `{ address, memo, muxed }` for wallets that can't pay a C address; the memo is required |
 | GET /v1/federation?q=name*klyro.usestakesync.xyz&type=name | SEP-2 federation: `{ stellar_address, account_id, memo_type, memo }` |
 
@@ -352,6 +352,18 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 - Same `idempotencyKey` returns the same payout (`replayed: true`); derive it from your own record, e.g. `withdrawal-${id}`.
 - Statuses: `awaiting_deposit`, `delivering`, `delivered`, `failed`, `expired`. Webhooks: `klyro.payout.delivered`, `klyro.payout.failed`, `klyro.payout.expired`, with the payout as `data`. Treat `delivered` as done; a `failed` payout with no `refundTx` is one Klyro is checking by hand.
 
+## Networks
+
+`GET /v1/connect/networks` lists every network Klyro runs and what works there now. Read it instead of keeping your own list.
+
+`{ items: [{ id, name, chain, chainId, paused, assets: [{ symbol, contract }], swaps, nairaIn, nairaOut, usdcBridge }] }`
+
+- `chain` is the name the swap and naira calls take (`eth` for `ethereum`, `sol` for `solana`). `chainId` is null off EVM.
+- `assets` is what a Klyro account holds there; `contract` is null for the network's own coin.
+- `swaps`: coins that can be either side of a swap. `nairaIn`: coins a naira order can deliver there. `nairaOut`: coins that can pay for a naira payout. An empty list means not available now.
+- `usdcBridge`: USDC can be moved from there with `/v1/bridge`.
+- Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap.
+
 ## Swaps (any coin to any coin, across networks)
 
 Your user pays a one-time deposit address from any wallet; the coin they want arrives at the address you give. The swap network (NEAR Intents) prices its own cost into the quote. To an outside wallet, Klyro never holds the money and adds no fee. To a Klyro account, Klyro receives the USDC and credits it seconds later, for a small fee (below).
@@ -369,6 +381,7 @@ Your user pays a one-time deposit address from any wallet; the coin they want ar
 - `amount` is what the user sends, as decimal text ("25.5"). `slippageBps` is 10 to 500, 100 (1%) if left out.
 - `refundTo` is the user's own address on the `from` network. If the swap can't finish, the coins go back there, less the network's fee. Never use an exchange's deposit address.
 - Paying a Klyro user: set `to` to `{ chain: "stellar", asset: "USDC", address }`, where `address` is their Klyro account (C...) or Klyro ID. No trustline is needed. Klyro's fee is `klyroFeeUsdc` in the quote, and the amounts in the quote and the swap already have it taken off. `from` must be another network; from Stellar, pay them with a transfer or /payouts/klyro.
+- On any other network, `to.address` can be a Klyro ID too, if its owner lets their payment link show their other networks. Otherwise it is refused before any money moves. The coin goes straight to their address there, with no Klyro fee.
 - Any other Stellar address must be a regular account (G...) that exists, and needs the USDC trustline to receive USDC. `refundTo` on Stellar must be one too: or a Klyro account, which pays as described next.
 - Paying out of a Klyro account: set `from` to `{ chain: "stellar", asset: "USDC" }` (or `"XLM"`) and `refundTo` to the user's Klyro account (C...) or Klyro ID. Then `swap.deposit` is null and `swap.pay` is `{ requestId, asset, amount, fee }`: open the popup with `{ action: "pay", requestId: swap.pay.requestId }`. `pay.amount` is `amount` plus Klyro's `pay.fee`. `to` must be another network. If the swap fails, everything goes back to the account that paid, fee included. For every other swap `pay` is null.
 - The user sends exactly `deposit.amount` to `deposit.address` before `expiresAt`. When `deposit.memo` is set (always on Stellar), they must include it as the memo. Without it the money can be lost.
@@ -417,14 +430,16 @@ Your server proposes a schedule, the person approves it once in the popup, and K
 
 ## Balance and history of a Klyro account
 
-Only for accounts whose owner agreed: open the popup with `{ action: "share" }`, which resolves with `{ address }`. They can take it back in Klyro at any time, and calls then answer `403 not_shared`.
+Only for accounts whose owner agreed: open the popup with `{ action: "share" }`, which resolves with `{ address }`. That covers Stellar. For every network, ask with `{ action: "share", networks: true }` (`shareAccount({ networks: true })` in the SDK): the popup says so, and someone who agreed to Stellar only has to agree again. They can take it back in Klyro at any time, and calls then answer `403 not_shared`.
 
 | Call | Query | Returns |
 | --- | --- | --- |
 | GET /v1/connect/accounts/:address/balance | | `{ address, balances: { USDC, XLM } }` |
+| GET /v1/connect/accounts/:address/networks | | `{ address, items: [{ id, name, address, balances }] }`, one for each network. `403 networks_not_shared` if they agreed to Stellar only |
 | GET /v1/connect/accounts/:address/history | `before?`, `limit?` (1 to 100, 50 if left out) | `{ address, items: [{ hash, direction, asset, amount, counterparty, at }], before }`, newest first |
 
 - `:address` can be a Klyro ID. For the next page send `before` from the last answer; null means no more.
+- In `/networks`, `address` is null where they have no account yet. `balances` is null then, and also when a network did not answer: don't show it as zero.
 - Names, notes, bills and bank details are never included.
 
 ## Move USDC between chains (any wallet, no API key)
@@ -560,6 +575,8 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /schedules | 300 an hour |
 | GET /accounts/:address/balance | 1,200 an hour |
 | GET /accounts/:address/history | 600 an hour |
+| GET /networks | 600 an hour |
+| GET /accounts/:address/networks | 600 an hour |
 
 ## Lists
 
@@ -594,6 +611,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `schedule_too_long` | A schedule lasts at most 29 days |
 | 409 | `schedule_closed` | The schedule was already approved, cancelled or expired |
 | 403 | `not_shared` | The owner hasn't shared that account with your app |
+| 403 | `networks_not_shared` | The owner shared Stellar only; ask again with `networks: true` |
 | 503 | `swaps_off` | Swaps aren't available on this deployment |
 | 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or pay an address on Stellar instead |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |
@@ -627,7 +645,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-28): webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
+- Latest (2026-12-30): `GET /networks`, `GET /accounts/:address/networks` (with the owner's consent), and a Klyro ID as `to.address` of a swap on any network where its owner takes payments from anyone. Nothing that worked before changes.
+- 2026-12-28: webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
 - 2026-12-28: a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
 - 2026-12-28: repeating the key of a naira payout that expired unpaid answers `409 payout_expired` instead of the old payout. The console has a Problems tab with the calls that failed and why.
 - 2026-12-28: a naira payout can be paid with any supported coin on any supported network: send `from` instead of `amountNgn`. New `GET /naira/payouts/networks`, `POST /naira/payouts/quote`, `POST /naira/payouts/:id/cancel`, status `converting`, error `payout_limit`. Payouts with `amountNgn` work as before.

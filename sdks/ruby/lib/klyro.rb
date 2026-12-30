@@ -119,6 +119,11 @@ module Klyro
       request('GET', '/v1/connect/payouts/klyro', query: { 'customerRef' => customer_ref, 'before' => before })
     end
 
+    # Every network Klyro runs, and what each can do now.
+    def networks
+      request('GET', '/v1/connect/networks')
+    end
+
     # Every coin that can be swapped now.
     def swap_assets
       request('GET', '/v1/connect/swaps/assets')
@@ -207,6 +212,11 @@ module Klyro
     # The balance of an account its owner shared with your app.
     def account_balance(address)
       request('GET', "/v1/connect/accounts/#{seg(address)}/balance")
+    end
+
+    # Its address and balance on every network, if its owner agreed to show them all.
+    def account_networks(address)
+      request('GET', "/v1/connect/accounts/#{seg(address)}/networks")
     end
 
     # Its payments, newest first: query `before`, `limit`.

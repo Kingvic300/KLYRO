@@ -6,7 +6,7 @@
 import type { PayAddress, PayNetwork } from './ids'
 
 const USDC_ISSUER = (n: PayNetwork) => n.tokens.USDC
-const decimals = (network: PayNetwork, asset: string) => (asset === 'USDC' ? 6 : network.id === 'sui' ? 9 : 18)
+const decimals = (network: PayNetwork, asset: string) => (asset === 'USDC' || asset === 'USDT' ? 6 : network.id === 'sui' ? 9 : 18)
 
 /** "1.5" → integer units as a string; null when it is not a positive amount the coin can carry. */
 export function baseUnits(amount: string, places: number): string | null {
@@ -41,8 +41,9 @@ export function walletLink(network: PayNetwork, asset: string, to: string, amoun
   const token = network.tokens[asset]
   if (network.chainId) {
     // docs.metamask.io, "Use deeplinks".
-    if (asset !== 'USDC') return `https://link.metamask.io/send/${to}@${network.chainId}?value=${units}`
-    return token ? `https://link.metamask.io/send/${token}@${network.chainId}/transfer?address=${to}&uint256=${units}` : null
+    if (token) return `https://link.metamask.io/send/${token}@${network.chainId}/transfer?address=${to}&uint256=${units}`
+    // A dollar with no contract must never open as that many of the network's own coin.
+    return asset === 'USDC' || asset === 'USDT' ? null : `https://link.metamask.io/send/${to}@${network.chainId}?value=${units}`
   }
   // sdk.mystenlabs.com, "Slush deep linking": the nonce marks one payment.
   if (network.id === 'sui' && token) return `https://my.slush.app/pay?${new URLSearchParams({ receiver: to, amount: units, coinType: token, nonce: crypto.randomUUID() })}`

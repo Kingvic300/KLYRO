@@ -12,8 +12,9 @@ import { stellarNet } from '../stellar/net'
 import { balancesOf } from '../stellar/state'
 import type { DevApp } from './connect'
 
-export async function share(ctx: Ctx, address: string, appId: string) {
-  const { rowCount } = await ctx.db.query('insert into app_account_access (app_id, address) select id, $2 from dev_apps where id = $1 and revoked_at is null on conflict (app_id, address) do update set address = excluded.address', [appId, address])
+/** `networks`: every network, not only Stellar. Agreeing to less later doesn't take it back: that is `unshare`. */
+export async function share(ctx: Ctx, address: string, appId: string, networks = false) {
+  const { rowCount } = await ctx.db.query('insert into app_account_access (app_id, address, networks) select id, $2, $3 from dev_apps where id = $1 and revoked_at is null on conflict (app_id, address) do update set networks = app_account_access.networks or excluded.networks', [appId, address, networks])
   if (!rowCount) throw notFound('No such app.')
   return { ok: true }
 }
@@ -24,18 +25,19 @@ export async function unshare(ctx: Ctx, address: string, appId: string) {
 }
 
 export async function sharedWith(ctx: Ctx, address: string) {
-  const { rows } = await ctx.db.query('select a.app_id, d.name, a.created_at from app_account_access a join dev_apps d on d.id = a.app_id where a.address = $1 and d.revoked_at is null order by a.created_at desc', [address])
-  return { items: rows.map((r) => ({ appId: r.app_id as string, name: r.name as string, since: new Date(r.created_at).toISOString() })) }
+  const { rows } = await ctx.db.query('select a.app_id, d.name, a.networks, a.created_at from app_account_access a join dev_apps d on d.id = a.app_id where a.address = $1 and d.revoked_at is null order by a.created_at desc', [address])
+  return { items: rows.map((r) => ({ appId: r.app_id as string, name: r.name as string, networks: r.networks as boolean, since: new Date(r.created_at).toISOString() })) }
 }
 
 /** The account, by address or Klyro ID, if its owner shared it with this app. */
-async function sharedAccount(ctx: Ctx, app: DevApp, who: string) {
+export async function sharedAccount(ctx: Ctx, app: DevApp, who: string) {
   const n = stellarNet(ctx)
   if (!n) throw unavailable('Stellar is not enabled on this deployment.')
   const w = await findKlyroWallet(ctx, n.name, who.trim())
-  if (!w || !(await ctx.db.query('select 1 from app_account_access where app_id = $1 and address = $2', [app.id, w.address])).rowCount)
+  const given = w && (await ctx.db.query<{ networks: boolean }>('select networks from app_account_access where app_id = $1 and address = $2', [app.id, w.address])).rows[0]
+  if (!w || !given)
     throw new ApiError(403, 'not_shared', 'This account has not been shared with your app. Ask its owner with shareAccount() in the Klyro popup.')
-  return { n, address: w.address }
+  return { n, address: w.address, networks: given.networks }
 }
 
 export async function sharedBalance(ctx: Ctx, app: DevApp, who: string) {

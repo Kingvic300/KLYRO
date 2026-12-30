@@ -29,7 +29,7 @@ type Req =
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
   | { action: 'cashout'; amount?: string; asset?: 'USDC' | 'XLM' }
   | { action: 'schedule'; scheduleId: string }
-  | { action: 'share' }
+  | { action: 'share'; networks?: boolean }
 
 const api = (API_URL ?? '').replace(/\/$/, '')
 
@@ -210,7 +210,7 @@ export default function ConnectPopup() {
         setCashing(true)
       } else if (req.action === 'share') {
         await ensureSignedIn()
-        await stellar.shareWith(me, app.id)
+        await stellar.shareWith(me, app.id, req.networks === true)
         await meter('share')
         reply({ address: me })
       } else if (req.action === 'schedule') {
@@ -276,7 +276,9 @@ export default function ConnectPopup() {
           : req.action === 'cashout'
             ? `${app.name} wants to help you cash out${req.amount ? ` about ${req.amount} USDC` : ''} from your Klyro wallet to your bank. You choose the bank and the amount, then confirm with your fingerprint or face. ${app.name} only learns that a cash-out started.`
           : req.action === 'share'
-            ? `${app.name} wants to see your balance and your payments: amounts, dates and addresses. It can't see names, notes or bank details, and it can't move money. You can stop this at any time in Security.`
+            ? req.networks === true
+              ? `${app.name} wants to see your address and balance on every network in Klyro, such as Bitcoin, Solana and Base, and your Stellar payments. It will know all these addresses are yours. It can't see names, notes or bank details, and it can't move money. You can stop this at any time in Security.`
+              : `${app.name} wants to see your balance and your payments: amounts, dates and addresses. It can't see names, notes or bank details, and it can't move money. You can stop this at any time in Security.`
           : req.action === 'schedule'
             ? plan
               ? `${app.name} asks to take ${plan.amount} ${plan.asset} ${every(plan.everySecs)}, ${plan.payments} time${plan.payments === 1 ? '' : 's'}, for “${plan.label}”. The first payment goes out in about a minute.`

@@ -9,7 +9,7 @@ import { getAddress, isAddress } from 'viem'
 import type { Ctx } from '../../configuration/context'
 import { btcOff, validBtcAddress } from '../../gateway/btc'
 import { evmNets, sponsor, walletAddressOf } from '../../gateway/evm-wallet'
-import { SOL_USDC, solOff, validSolAddress } from '../../gateway/solana-wallet'
+import { SOL_USDC, SOL_USDT, solOff, validSolAddress } from '../../gateway/solana-wallet'
 import { suiNet } from '../../gateway/sui'
 import { switches } from '../../chains/switches'
 import { isGnoAddress } from '../gno-gas.service'
@@ -49,11 +49,11 @@ export function idNetworks(ctx: Ctx): IdNetwork[] {
       out.push({
         id: n.id,
         name: n.name,
-        assets: ['USDC', n.native.symbol],
+        assets: ['USDC', ...(n.usdt ? ['USDT'] : []), n.native.symbol],
         addressType: 'contract',
         switchKey: `evm:${n.id}`,
         chainId: n.chain.id,
-        tokens: { USDC: n.usdc },
+        tokens: { USDC: n.usdc, ...(n.usdt ? { USDT: n.usdt } : {}) },
         // One smart wallet on all of them, fixed by the passkey the account was created with.
         address: async (c, w) => {
           const who = await identityOf(c, w)
@@ -83,10 +83,10 @@ export function idNetworks(ctx: Ctx): IdNetwork[] {
     out.push({
       id: 'solana',
       name: 'Solana',
-      assets: ['USDC', 'SOL'],
+      assets: ['USDC', 'USDT', 'SOL'],
       addressType: 'account',
       switchKey: 'solana:mainnet',
-      tokens: { USDC: SOL_USDC },
+      tokens: { USDC: SOL_USDC, USDT: SOL_USDT },
       address: async (c, w) => {
         const who = await identityOf(c, w)
         return who ? solAddressOf(c, who.id) : null

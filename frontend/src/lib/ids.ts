@@ -100,7 +100,7 @@ export const ids = {
   /** The address an ID stands for on one network. Asked for each payment: it can change. */
   resolve: async (address: string, name: string, network: string, asset?: string) => {
     await ensureSignedIn()
-    return call<{ id: string; name: string; was: string | null; network: string; networkName: string; assets: string[]; address: string }>(
+    return call<{ id: string; name: string; was: string | null; network: string; networkName: string; assets: string[]; tokens?: Record<string, string>; address: string }>(
       'GET',
       `${base(address)}/resolve?${new URLSearchParams({ name: bareName(name), network, ...(asset ? { asset } : {}) })}`,
       undefined,

@@ -150,7 +150,7 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
   a free ID at most twice in any 30 days; after a change the old name still pays you for 90 days and nobody else can take it. From
   outside Klyro, people open your payment link (klyro.usestakesync.xyz/pay/victor) and pay from any wallet: Stellar works
   at once, other coins arrive as USDC minus the conversion fee, and a switch on the Klyro ID page lets the link show your
-  own addresses on your other networks. Typing victor@klyro into another wallet does not work. Businesses get
+  own addresses on your other networks, for USDC, USDT and each network's own coin. Typing victor@klyro into another wallet does not work. Businesses get
   a verified badge on it once Klyro has verified them under Developers.
 - Settings: profile, phone number, delete account.
 - Dollar rate: today's naira per dollar.

@@ -19,6 +19,7 @@ import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, q
 import { cancelBill, getBill, listBills, openBill } from './connect/bills'
 import { cancelSchedule, getSchedule, listSchedules, openSchedule, scheduleField, scheduleTerms } from './connect/schedules'
 import { sharedBalance, sharedHistory } from './connect/shared'
+import { appNetworks, sharedNetworks } from './connect/networks'
 import { billsProvider, category, checkCustomer, findProduct } from './stellar/bills'
 import { readAccount } from './stellar/state'
 import { uncompressed } from './stellar/core'
@@ -182,6 +183,12 @@ export class ConnectService {
 
   /* ---------------------------------------------------------- swaps */
 
+  /** Every network Klyro runs, and what can be done there through this API. */
+  async getNetworks(devApp: DevApp) {
+    await rateLimit(this.ctx.redis, `cn:${devApp.id}`, 600, 3600)
+    return { items: await appNetworks(this.ctx) }
+  }
+
   async getSwapAssets() {
     assertSwapsOn(this.ctx)
     return { items: (await swapCoins(this.ctx)).map(({ chain, chainName, asset, decimals }) => ({ chain, chainName, asset, decimals })) }
@@ -312,6 +319,13 @@ export class ConnectService {
     await rateLimit(this.ctx.redis, `cab:${devApp.id}`, 1200, 3600)
     await meter(this.ctx, devApp.id, 'read')
     return sharedBalance(this.ctx, devApp, address)
+  }
+
+  /** Their account and balance on every network. Reads them all, so it is asked for less often than the balance. */
+  async getAccountsNetworks(address: string, devApp: DevApp) {
+    await rateLimit(this.ctx.redis, `can:${devApp.id}`, 600, 3600)
+    await meter(this.ctx, devApp.id, 'read')
+    return sharedNetworks(this.ctx, devApp, address)
   }
 
   async getAccountsHistory(address: string, devApp: DevApp, query: Reader) {

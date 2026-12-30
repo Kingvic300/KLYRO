@@ -62,7 +62,7 @@ async function read(ctx: Ctx, chain: string, network: string, address: string): 
   })
 }
 
-async function holding(ctx: Ctx, r: Pick<ChainHolding, 'chain' | 'network' | 'name' | 'address'>): Promise<ChainHolding> {
+export async function holding(ctx: Ctx, r: Pick<ChainHolding, 'chain' | 'network' | 'name' | 'address'>): Promise<ChainHolding> {
   if (!r.address) return { ...r, assets: null }
   if (!DIRECT.includes(r.chain) && !(r.chain === 'evm' && evmNet(ctx, r.network)) && !adapter(ctx, r.chain, r.network)?.balances) return { ...r, assets: null, error: 'Balances are not read for this network.' }
   try {

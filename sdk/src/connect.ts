@@ -50,7 +50,7 @@ type Action =
   | { action: 'session'; sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }
   | { action: 'cashout'; amount?: string; asset?: 'USDC' }
   | { action: 'schedule'; scheduleId: string }
-  | { action: 'share' }
+  | { action: 'share'; networks?: boolean }
 
 export class KlyroConnect {
   private readonly appId: string
@@ -97,9 +97,12 @@ export class KlyroConnect {
   approveSchedule(scheduleId: string | Promise<string>) {
     return this.open<{ address: string; scheduleId: string }>(Promise.resolve(scheduleId).then((id) => ({ action: 'schedule' as const, scheduleId: id })))
   }
-  /** Asks to see their balance and payments. Once they agree, your server can call `accountBalance` and `accountHistory`. */
-  shareAccount() {
-    return this.open<{ address: string }>({ action: 'share' })
+  /**
+   * Asks to see their balance and payments on Stellar. Once they agree, your server can call `accountBalance` and `accountHistory`.
+   * With `networks: true` it also asks for their address and balance on every network: then `accountNetworks` answers too.
+   */
+  shareAccount(o: { networks?: boolean } = {}) {
+    return this.open<{ address: string }>({ action: 'share', ...(o.networks ? { networks: true } : {}) })
   }
   requestSession(s: { sessionKey: string; asset: 'XLM' | 'USDC'; limit: string; hours: number; recipient?: string; label?: string }) {
     return this.open<{ address: string; expiresAt: number }>({ action: 'session', ...s })

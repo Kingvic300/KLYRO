@@ -179,6 +179,11 @@ func (c *Client) ListKlyroPayouts(ctx context.Context, customerRef string, befor
 	return c.Request(ctx, "GET", "/v1/connect/payouts/klyro", page(customerRef, before), nil)
 }
 
+// Networks: every network Klyro runs, and what each can do now.
+func (c *Client) Networks(ctx context.Context) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/networks", nil, nil)
+}
+
 // SwapAssets: every coin that can be swapped now.
 func (c *Client) SwapAssets(ctx context.Context) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/swaps/assets", nil, nil)
@@ -267,6 +272,11 @@ func (c *Client) CancelSchedule(ctx context.Context, id string) (Result, error) 
 // AccountBalance: the balance of an account its owner shared with your app.
 func (c *Client) AccountBalance(ctx context.Context, address string) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/accounts/"+url.PathEscape(address)+"/balance", nil, nil)
+}
+
+// AccountNetworks: its address and balance on every network, if its owner agreed to show them all.
+func (c *Client) AccountNetworks(ctx context.Context, address string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/accounts/"+url.PathEscape(address)+"/networks", nil, nil)
 }
 
 // AccountHistory: its payments, newest first: query `before`, `limit`.

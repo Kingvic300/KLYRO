@@ -536,8 +536,8 @@ export const stellar = {
   claimGiveaway: (address: string, id: string) => call<{ amount: string; asset: string; hash: string | null }>('POST', `/v1/stellar/accounts/${address}/giveaways/${encodeURIComponent(id)}/claim`, {}, true),
   stopGiveaway: (address: string, id: string) => call<{ ok: true; sessionKey: string; onChain: boolean }>('DELETE', `/v1/stellar/accounts/${address}/giveaways/${id}`, undefined, true),
   /** Apps this account lets see its balance and payments. */
-  sharedApps: (address: string) => call<{ items: { appId: string; name: string; since: string }[] }>('GET', `/v1/stellar/accounts/${address}/shared-apps`, undefined, true),
-  shareWith: (address: string, appId: string) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/shared-apps`, { appId }, true),
+  sharedApps: (address: string) => call<{ items: { appId: string; name: string; networks?: boolean; since: string }[] }>('GET', `/v1/stellar/accounts/${address}/shared-apps`, undefined, true),
+  shareWith: (address: string, appId: string, networks = false) => call<{ ok: true }>('POST', `/v1/stellar/accounts/${address}/shared-apps`, { appId, networks }, true),
   stopSharing: (address: string, appId: string) => call<{ ok: true }>('DELETE', `/v1/stellar/accounts/${address}/shared-apps/${encodeURIComponent(appId)}`, undefined, true),
   /** A schedule an app proposed, before the person approves it. */
   appSchedule: (appId: string, id: string) => call<{ schedule: AppSchedule }>('GET', `/v1/connect/apps/${encodeURIComponent(appId)}/schedules/${encodeURIComponent(id)}`),
@@ -730,6 +730,7 @@ export interface BridgeOrigin {
 export interface BridgeDestination {
   /** Solana only. */
   mint?: string
+  token?: string
   assetId: string
   chain: string
   chainName: string

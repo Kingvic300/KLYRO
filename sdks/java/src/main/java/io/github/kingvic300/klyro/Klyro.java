@@ -186,6 +186,11 @@ public final class Klyro {
         return request("GET", "/v1/connect/payouts/klyro", page(customerRef, before), null);
     }
 
+    /** Every network Klyro runs, and what each can do now. */
+    public JsonObject networks() {
+        return request("GET", "/v1/connect/networks", null, null);
+    }
+
     /** Every coin that can be swapped now. */
     public JsonObject swapAssets() {
         return request("GET", "/v1/connect/swaps/assets", null, null);
@@ -304,6 +309,11 @@ public final class Klyro {
     /** The balance of an account its owner shared with your app. */
     public JsonObject accountBalance(String address) {
         return request("GET", "/v1/connect/accounts/" + seg(address) + "/balance", null, null);
+    }
+
+    /** Its address and balance on every network, if its owner agreed to show them all. */
+    public JsonObject accountNetworks(String address) {
+        return request("GET", "/v1/connect/accounts/" + seg(address) + "/networks", null, null);
     }
 
     /** Its payments, newest first: query `before`, `limit`. */

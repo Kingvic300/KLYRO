@@ -87,8 +87,10 @@ export default function CrossChainPage() {
 /* ------------------------------------------------------------------ send out */
 
 /** Someone paid by their Klyro ID on another network. */
-export type Payee = { id: string; name: string; wallet: string; networkId: string; network: string; assets: string[] }
-type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null; /** Reached only by Circle and a swap on arrival (INJ). */ swap?: boolean }[] }
+export type Payee = { id: string; name: string; wallet: string; networkId: string; network: string; assets: string[]; tokens?: Record<string, string> }
+/** What the bridge delivers is a coin their wallet shows. Optimism has two called USDT, and only one is in a Klyro wallet. */
+const theyHold = (p: Payee, t: { symbol: string; token?: string }) => p.assets.includes(t.symbol) && (t.symbol !== 'USDT' || (!!t.token && t.token.toLowerCase() === p.tokens?.USDT?.toLowerCase()))
+type Dest = { chain: string; name: string; tokens: { symbol: string; cctp: boolean; assetId: string | null; token?: string; /** Reached only by Circle and a swap on arrival (INJ). */ swap?: boolean }[] }
 
 /** Every chain the account can send to, each with the tokens it can receive there and how. */
 function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): Dest[] {
@@ -99,7 +101,7 @@ function destinations(cctp: CrossChainRoute[], bridged: BridgeDestination[]): De
     const d = get(chainOf(b.chain), nameOf(chainOf(b.chain), b.chainName))
     const t = d.tokens.find((x) => x.symbol === b.symbol)
     if (t) t.assetId ??= b.assetId
-    else d.tokens.push({ symbol: b.symbol, cctp: false, assetId: b.assetId })
+    else d.tokens.push({ symbol: b.symbol, cctp: false, assetId: b.assetId, token: b.token })
   }
   // A coin the bridge does not reach, but USDC sent by Circle can become there.
   for (const r of cctp) {
@@ -175,7 +177,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const [followed, setFollowed] = useState(false)
   const only = followed ? '' : toIn
   // Only the networks this address can be on: a payment on the wrong network is lost.
-  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, only) && (!payee || d.chain === chainIn)).map((d) => (payee ? { ...d, tokens: d.tokens.filter((t) => payee.assets.includes(t.symbol)) } : d)).filter((d) => d.tokens.length) : null), [cctp, bridged, only, chainIn, payee])
+  const dests = useMemo(() => (cctp && bridged ? destinations(cctp, bridged.available ? bridged.destinations : []).filter((d) => fits(d.chain, only) && (!payee || d.chain === chainIn)).map((d) => (payee ? { ...d, tokens: d.tokens.filter((t) => theyHold(payee, t)) } : d)).filter((d) => d.tokens.length) : null), [cctp, bridged, only, chainIn, payee])
   // Until one is picked: what Swap handed over (?bridge=<assetId>), else Base, else the first chain.
   const handed = bridged?.destinations.find((b) => b.assetId === bridgeIn && fits(chainOf(b.chain), only))
   // An 0x address is good on every EVM network, so with none named it starts on the one where this wallet holds the most.

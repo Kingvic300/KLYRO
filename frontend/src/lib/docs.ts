@@ -74,19 +74,19 @@ export async function klyro(method, path, body) {
     slug: 'networks',
     group: 'Start',
     title: 'Networks',
-    intro: 'People hold and move money on several chains in one Klyro account. Your app settles in USDC or XLM on Stellar, whichever chain the payer uses. Naira orders can also be delivered on another network.',
+    intro: 'People hold and move money on several chains in one Klyro account. Your app settles in USDC or XLM on Stellar, whichever chain the payer uses. Swaps and naira orders reach the other networks.',
     blocks: [
     { h: 'What works where' },
     { networks: true, prose: true, head: ['Network', 'What people have there', 'What your app can do'], rows: [
       ['Stellar', 'Their main account, with spending limits, a lock and guardians.', 'Everything in these docs: requests, payouts, the popup and webhooks.'],
-      ['Base, Monad', 'A wallet for USDC and the network’s own coin.', 'Take a payment through a Klyro ID.'],
-      ['Sui', 'A wallet for USDC and SUI.', 'Take a payment through a Klyro ID.'],
-      ['Bitcoin', 'A wallet, on phones that support it.', 'Take a payment through a Klyro ID.'],
-      ['Gno.land', 'A GNOT wallet, on phones that support it.', 'Nothing yet. GNOT can’t be converted.'],
+      ['Base, Monad', 'A wallet for USDC, USDT and the network’s own coin.', 'Read their balance, swap to or from it, or take a payment through a Klyro ID.'],
+      ['Sui', 'A wallet for USDC and SUI.', 'Read their balance, swap to or from it, or take a payment through a Klyro ID.'],
+      ['Bitcoin', 'A wallet, on phones that support it.', 'Read their balance, swap to or from it, or take a payment through a Klyro ID.'],
+      ['Gno.land', 'A GNOT wallet, on phones that support it.', 'Read their balance. GNOT can’t be converted.'],
       ['Ethereum, Solana, Tron', 'No Klyro wallet of their own.', 'Take a payment through a Klyro ID. It is converted to USDC on Stellar.'],
     ] },
     { h: 'Check what is on now' },
-    { p: 'Networks are switched on and off. `GET /v1/ids/:name/pay` lists what a name takes right now, and [Try it live](/docs/try) shows every network Klyro runs on.' },
+    { p: 'Networks are switched on and off. `GET /networks` lists every network Klyro runs, its coins, and what works there now. `GET /v1/ids/:name/pay` lists what a name takes right now, and [Try it live](/docs/try) shows every network Klyro runs on.' },
     ],
   },
   {
@@ -333,6 +333,7 @@ swap.deposit.amount`, file: 'swap.ts' },
     { note: 'When `deposit.memo` is set, the payment must include it. Without it the money can be lost.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /networks', '', 'Every network, its coins and contracts, and what works there now.'],
       ['GET /swaps/assets', '', 'Every coin and network. Any can be either side.'],
       ['POST /swaps/quote', '{ from, to, amount, refundTo, slippageBps? }', 'The price. Opens nothing.'],
       ['POST /swaps', 'The same, plus { idempotencyKey, customerRef?, metadata? }', 'Opens the swap and returns the deposit address.'],
@@ -344,7 +345,7 @@ swap.deposit.amount`, file: 'swap.ts' },
     { h: 'If it can’t finish' },
     { p: 'The coins go back to `refundTo`, less the network’s fee. Use the person’s own address, never an exchange’s. A payment sent after a swap expired or was cancelled is still swapped or refunded, and you hear about it.' },
     { h: 'Into a Klyro account' },
-    { p: 'Your user has a Klyro account? Send any coin from another network and it lands as USDC in their balance. They need no trustline.' },
+    { p: 'Your user has a Klyro account? Send any coin from another network and it lands as USDC in their balance. They need no trustline. To pay them on another network, put their Klyro ID there: it works if they let anyone pay them on it.' },
     { code: `to: { chain: 'stellar', asset: 'USDC', address: 'ada' }   // a Klyro ID, or their C… address`, file: 'swap.ts' },
     { h: 'Out of a Klyro account' },
     { p: 'Your user can also pay from their Klyro balance. Put their account in `refundTo`. There is no deposit address: they approve `swap.pay` in the popup, and Klyro does the rest.' },
@@ -483,7 +484,7 @@ const { hash } = await klyroPopup('app_…', { action: 'pay', requestId })`, fil
       ['session', '{ address, expiresAt }', 'Lets a key your app holds spend up to a limit, for some hours.'],
       ['cashout', '{ status, orderId }', 'Opens their own cash-out to a bank.'],
       ['schedule', '{ address, scheduleId }', 'Approves a schedule your server proposed.'],
-      ['share', '{ address }', 'Lets your server see their balance and payments.'],
+      ['share', '{ address }', 'Lets your server see their Stellar balance and payments. With networks: true, every network.'],
     ] },
     { h: 'Errors' },
     { p: '`declined`: the person said no. `cancelled`: they closed the window. `popup_blocked`: it was not opened from a click.' },
@@ -503,9 +504,18 @@ const { address } = await klyro.shareAccount()
 // Your server
 await klyro('GET', \`/accounts/\${address}/balance\`)
 // { address, balances: { USDC: '12.5', XLM: '3' } }`, file: 'account.ts' },
+    { h: 'Every network' },
+    { p: 'Agreeing covers Stellar. To see a person’s address and balance on Bitcoin, Solana, Base and the rest, ask for that: the popup says so in plain words. Until they agree, the call answers `403 networks_not_shared`.' },
+    { code: `await klyro.shareAccount({ networks: true })
+
+// Your server
+await klyro('GET', \`/accounts/\${address}/networks\`)
+// { address, items: [{ id: 'base', name: 'Base', address: '0x…', balances: { USDC: '5' } }, …] }`, file: 'networks.ts' },
+    { p: '`balances` is null when they have no account there yet or the network did not answer. Don’t show that as zero.' },
     { h: 'Routes' },
     { head: ['Route', 'Send', 'What it does'], rows: [
       ['GET /accounts/:address/balance', '', 'USDC and XLM. Takes an address or a Klyro ID.'],
+      ['GET /accounts/:address/networks', '', 'Address and balance on every network. Needs shareAccount({ networks: true }).'],
       ['GET /accounts/:address/history', '?before=&limit=', 'Payments in and out, newest first, up to 100 at a time.'],
     ] },
     { h: 'What you see' },
@@ -563,6 +573,7 @@ export function verify(rawBody, header, secret) {
       ['customer_not_verified', '400', 'Verify the person first.'],
       ['unauthorized', '401', 'The API key is missing, unknown or revoked.'],
       ['not_shared', '403', 'The owner hasn’t shared that account with your app.'],
+      ['networks_not_shared', '403', 'The owner shared Stellar only. Ask again with networks: true.'],
       ['not_cancellable', '409', 'It was already paid or closed.'],
       ['not_klyro', '404', 'That address or name isn’t a Klyro account.'],
       ['veil_rate_limited', '429', 'Too many calls. Wait for Retry-After.'],

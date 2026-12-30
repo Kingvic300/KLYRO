@@ -46,7 +46,7 @@ export function IdNetworks({ name, wallet, onPick }: { name: string; wallet: str
       const r = await ids.resolve(myAddress()!, name, id)
       // GNOT leaves from the Gno wallet.
       if (id === 'gno') return void nav(`/app/gno?to=${r.address}`)
-      onPick({ to: r.address, chain: SEND_CHAIN[id] ?? id, payee: { id: r.id, name: r.name, wallet, networkId: id, network: r.networkName, assets: r.assets } })
+      onPick({ to: r.address, chain: SEND_CHAIN[id] ?? id, payee: { id: r.id, name: r.name, wallet, networkId: id, network: r.networkName, assets: r.assets, tokens: r.tokens } })
     } catch (e) {
       setProblem((e as Error).message)
     } finally {

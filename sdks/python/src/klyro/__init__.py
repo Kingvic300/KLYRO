@@ -108,6 +108,10 @@ class Klyro:
         """Your payouts to Klyro users."""
         return self.request('GET', '/v1/connect/payouts/klyro', query={'customerRef': customer_ref, 'before': before})
 
+    def networks(self) -> dict:
+        """Every network Klyro runs, and what each can do now."""
+        return self.request('GET', '/v1/connect/networks')
+
     def swap_assets(self) -> dict:
         """Every coin that can be swapped now."""
         return self.request('GET', '/v1/connect/swaps/assets')
@@ -179,6 +183,10 @@ class Klyro:
     def account_balance(self, address: str) -> dict:
         """The balance of an account its owner shared with your app."""
         return self.request('GET', f'/v1/connect/accounts/{_seg(address)}/balance')
+
+    def account_networks(self, address: str) -> dict:
+        """Its address and balance on every network, if its owner agreed to show them all."""
+        return self.request('GET', f'/v1/connect/accounts/{_seg(address)}/networks')
 
     def account_history(self, address: str, query: dict) -> dict:
         """Its payments, newest first: query `before`, `limit`."""

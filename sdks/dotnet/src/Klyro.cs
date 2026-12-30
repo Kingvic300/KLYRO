@@ -124,6 +124,10 @@ public sealed class KlyroClient
     public Task<JsonObject> ListKlyroPayoutsAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
         RequestAsync("GET", "/v1/connect/payouts/klyro", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
 
+    /// <summary>Every network Klyro runs, and what each can do now.</summary>
+    public Task<JsonObject> NetworksAsync(CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/networks", null, null, cancel);
+
     /// <summary>Every coin that can be swapped now.</summary>
     public Task<JsonObject> SwapAssetsAsync(CancellationToken cancel = default) =>
         RequestAsync("GET", "/v1/connect/swaps/assets", null, null, cancel);
@@ -195,6 +199,10 @@ public sealed class KlyroClient
     /// <summary>The balance of an account its owner shared with your app.</summary>
     public Task<JsonObject> AccountBalanceAsync(string address, CancellationToken cancel = default) =>
         RequestAsync("GET", $"/v1/connect/accounts/{Seg(address)}/balance", null, null, cancel);
+
+    /// <summary>Its address and balance on every network, if its owner agreed to show them all.</summary>
+    public Task<JsonObject> AccountNetworksAsync(string address, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/accounts/{Seg(address)}/networks", null, null, cancel);
 
     /// <summary>Its payments, newest first: query `before`, `limit`.</summary>
     public Task<JsonObject> AccountHistoryAsync(string address, IDictionary<string, string?> query, CancellationToken cancel = default) =>

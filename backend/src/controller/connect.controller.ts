@@ -124,6 +124,12 @@ export class ConnectController {
     return this.svc.postNairaPayouts(devApp, body, res)
   }
 
+  @Get('networks')
+  @UseGuards(ConnectKeyGuard)
+  getNetworks(@Var('devApp') devApp: DevApp) {
+    return this.svc.getNetworks(devApp)
+  }
+
   @Get('swaps/assets')
   @UseGuards(ConnectKeyGuard)
   getSwapAssets() {
@@ -245,6 +251,12 @@ export class ConnectController {
   @UseGuards(ConnectKeyGuard)
   getAccountsBalance(@Param('address') address: string, @Var('devApp') devApp: DevApp) {
     return this.svc.getAccountsBalance(address, devApp)
+  }
+
+  @Get('accounts/:address/networks')
+  @UseGuards(ConnectKeyGuard)
+  getAccountsNetworks(@Param('address') address: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getAccountsNetworks(address, devApp)
   }
 
   @Get('accounts/:address/history')

@@ -126,6 +126,12 @@ final class Klyro
         return $this->request('GET', '/v1/connect/payouts/klyro', ['customerRef' => $customerRef, 'before' => $before]);
     }
 
+    /** Every network Klyro runs, and what each can do now. */
+    public function networks(): array
+    {
+        return $this->request('GET', '/v1/connect/networks');
+    }
+
     /** Every coin that can be swapped now. */
     public function swapAssets(): array
     {
@@ -232,6 +238,12 @@ final class Klyro
     public function accountBalance(string $address): array
     {
         return $this->request('GET', '/v1/connect/accounts/' . rawurlencode($address) . '/balance');
+    }
+
+    /** Its address and balance on every network, if its owner agreed to show them all. */
+    public function accountNetworks(string $address): array
+    {
+        return $this->request('GET', '/v1/connect/accounts/' . rawurlencode($address) . '/networks');
     }
 
     /** Its payments, newest first: query `before`, `limit`. */

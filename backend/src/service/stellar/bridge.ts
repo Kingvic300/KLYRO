@@ -83,6 +83,8 @@ interface OcToken {
 export interface Destination {
   /** Solana only: the token mint, so the app can check what it would sell for. */
   mint?: string
+  /** The token's contract: Optimism has two called USDT, and a Klyro wallet shows only one. */
+  token?: string
   assetId: string
   chain: string
   chainName: string
@@ -175,7 +177,7 @@ export async function catalog(ctx: Ctx) {
   const destinations: Destination[] = list
     // BTC only on Bitcoin itself: wrapped BTC elsewhere is a different token.
     .filter((t) => t.blockchain in CHAINS && SYMBOLS.has(t.symbol) && (t.symbol !== 'BTC' || t.blockchain === 'btc'))
-    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, ...solanaMint(t) }))
+    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, ...(t.contractAddress ? { token: t.contractAddress } : {}), ...solanaMint(t) }))
     .sort((a, b) => a.chainName.localeCompare(b.chainName) || a.symbol.localeCompare(b.symbol))
   return { origin, destinations, all: list }
 }
