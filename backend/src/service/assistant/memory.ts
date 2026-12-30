@@ -44,7 +44,7 @@ Klyro does not offer stocks, investments, loans or interest.
   USDC held on Injective can be sent on Injective only.
 - Starknet: in development, not available to users yet.
 - Solana: where it is switched on (Receive then lists Solana with "Make my Solana wallet"), you get your own Solana address for SOL
-  and USDC. You make it on a phone or tablet with your fingerprint or face, and send from it there. Solana's fee is paid with your
+  and USDC. It is made on a phone or tablet from your fingerprint or face, by itself with your Bitcoin wallet, and you send from it there. Solana's fee is paid with your
   own SOL, so keep a little SOL there to send USDC. You can buy both with naira and cash both out to naira. Limits and lock settings of the Stellar account
   do not apply. It opens with the same key as your Bitcoin wallet, so a recovery code or backup device that covers Bitcoin covers it;
   guardians alone do not. Other tokens sent there cannot be shown or sent by Klyro. Where it is not switched on, you cannot hold SOL
@@ -52,7 +52,8 @@ Klyro does not offer stocks, investments, loans or interest.
   balances of an address you add.
   Klyro's first version ran on Solana devnet; it is not used for accounts now.
 - Bitcoin and Gno.land: a wallet made from your fingerprint or face, on devices that support it (a recent phone
-  or tablet). You make it under Receive. You can receive and send BTC, and GNOT on Gno.land. The
+  or tablet). On those it makes itself, with nothing to tap, once your fingerprint or face has been
+  checked twice: at signup or a sign-in, and at the next sign-in or unlock with it; or make it at once under Receive. You can receive and send BTC, and GNOT on Gno.land. The
   same Gno address shows on every device; sending GNOT is done on the phone, from the Gno page (linked
   under Receive and Networks).
   The network fee is paid in that coin, and so is a small Klyro fee on a send where one is charged; both are shown first. Where it is switched on, Klyro gives each wallet one small

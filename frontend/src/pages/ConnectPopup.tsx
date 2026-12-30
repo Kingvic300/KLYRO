@@ -3,6 +3,7 @@
  * the opener, receives one request, checks the opener's origin against the app's registered
  * origins, and answers only that origin once the user has confirmed with their passkey.
  */
+import { createAccountPasskey } from '../lib/autoAsk'
 import { AmountField } from '../components/Money'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckCircle2, KeyRound, LogIn, ShieldCheck, Wallet } from 'lucide-react'
@@ -13,7 +14,7 @@ import { ConnectTopUp, balanceOf } from '../components/ConnectTopUp'
 import { CashOutFlow } from './app/CashOut'
 import { API_URL } from '../lib/api'
 import { enc, sha256, toB64url } from '../lib/bytes'
-import { createPasskey, explainPasskeyError, signChallenge } from '../lib/passkey'
+import { explainPasskeyError, signChallenge } from '../lib/passkey'
 import { setState, useStore } from '../lib/store'
 import { adoptStellarSession, connectStellar, ensureSignedIn, myPasskey, newStellarSessionKey, short, signInWithAnyPasskey, stellar, stellarConfig, StellarError, type AppSchedule, type PayRequest } from '../lib/stellar'
 import { ErrorToast } from '../components/Toast'
@@ -170,7 +171,7 @@ export default function ConnectPopup() {
   async function createWallet() {
     setBusy(true)
     try {
-      const p = await createPasskey(`Klyro (${app?.name ?? 'Connect'})`)
+      const p = await createAccountPasskey(`Klyro (${app?.name ?? 'Connect'})`)
       setState((s) => ({ ...s, stellarPasskey: p }))
       await connectStellar(p, appId)
     } catch (e) {

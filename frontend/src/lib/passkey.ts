@@ -177,7 +177,7 @@ function spkiFromPoint(point: Uint8Array) {
  * `backup`: a second passkey, kept anywhere the person likes (another phone, a security key, another password manager) but not
  * where one of `not` already is. It is also asked for the secret that Bitcoin and Gno copies are locked with.
  */
-export async function createPasskey(label: string, backup?: { not: string[] }): Promise<PasskeyRecord> {
+export async function createPasskey(label: string, backup?: { not: string[] }, ask?: PrfAsk): Promise<PasskeyRecord> {
   if (!passkeysSupported()) throw new Error('This browser does not support fingerprint or face sign-in.')
   const options: PublicKeyCredentialCreationOptions & { hints?: string[] } = {
     rp: { name: 'Klyro', id: rpId() },
@@ -189,7 +189,7 @@ export async function createPasskey(label: string, backup?: { not: string[] }): 
     ...(backup ? { excludeCredentials: backup.not.map((id) => ({ type: 'public-key' as const, id: new Uint8Array(fromB64url(id)) })) } : { hints: hints() }),
     attestation: 'none',
     timeout: 120_000,
-    extensions: { credProps: true, ...(backup ? { prf: {} } : {}) } as AuthenticationExtensionsClientInputs,
+    extensions: { credProps: true, ...(backup ? { prf: {} } : prfExtension(ask).extensions) } as AuthenticationExtensionsClientInputs,
   }
   const cred = (await navigator.credentials.create({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Fingerprint or face setup was cancelled.')
@@ -215,6 +215,7 @@ export async function createPasskey(label: string, backup?: { not: string[] }): 
     raw = pointFromAttestation(u8(resp.attestationObject))
   }
   if (raw[0] !== 0x04 || raw.length !== 65) throw new Error('Unexpected public key encoding.')
+  givePrf(cred, ask)
   return {
     kind: 'webauthn',
     credentialId: toB64url(u8(cred.rawId)),
@@ -227,17 +228,32 @@ export async function createPasskey(label: string, backup?: { not: string[] }): 
   }
 }
 
+/** Two secrets to bring back with a signature (WebAuthn `prf`). `got` is called only when the passkey gives both; it must wipe them. */
+export interface PrfAsk {
+  salts: [Uint8Array, Uint8Array]
+  got: (first: Uint8Array, second: Uint8Array) => void
+}
+const prfExtension = (ask?: PrfAsk) => (ask ? { extensions: { prf: { eval: { first: ask.salts[0], second: ask.salts[1] } } } as AuthenticationExtensionsClientInputs } : {})
+/** Handed over apart from the assertion, which goes to the server: a secret must never travel with it. */
+function givePrf(cred: PublicKeyCredential, ask?: PrfAsk) {
+  if (!ask) return
+  const r = (cred.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer; second?: ArrayBuffer } } }).prf?.results
+  if (r?.first?.byteLength === 32 && r.second?.byteLength === 32) ask.got(new Uint8Array(r.first), new Uint8Array(r.second))
+}
+
 /** Discoverable sign-in over a server challenge: the user picks a passkey, we get a full assertion. */
-export async function discoverAssertion(challenge: Uint8Array) {
+export async function discoverAssertion(challenge: Uint8Array, ask?: PrfAsk) {
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
     challenge: new Uint8Array(challenge),
     rpId: rpId(),
     userVerification: 'required',
     hints: hints(),
     timeout: 120_000,
+    ...prfExtension(ask),
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Sign-in was cancelled.')
+  givePrf(cred, ask)
   const r = cred.response as AuthenticatorAssertionResponse
   return {
     credentialId: toB64url(u8(cred.rawId)),
@@ -393,7 +409,7 @@ export async function signWithPasskey(rec: PasskeyRecord, message: Uint8Array, p
 }
 
 /** Sign a raw challenge (a server sign-in challenge). Browser keys need the PIN, or the key unlockBrowserKey returned for it. */
-export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string, unlocked?: CryptoKey): Promise<Assertion> {
+export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, pin?: string, unlocked?: CryptoKey, ask?: PrfAsk): Promise<Assertion> {
   if (rec.kind === 'browser') return signWithBrowserKey(rec, challenge, pin ?? '', unlocked)
 
   const options: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
@@ -403,9 +419,11 @@ export async function signChallenge(rec: PasskeyRecord, challenge: Uint8Array, p
     userVerification: 'required',
     hints: hints(),
     timeout: 120_000,
+    ...prfExtension(ask),
   }
   const cred = (await navigator.credentials.get({ publicKey: options })) as PublicKeyCredential | null
   if (!cred) throw new Error('Approval was cancelled.')
+  givePrf(cred, ask)
   const r = cred.response as AuthenticatorAssertionResponse
   const der = u8(r.signature)
   const sig = p256.Signature.fromBytes(der, 'der')

@@ -31,6 +31,8 @@ const save = (key: string, address: string) => {
   }
   listeners.forEach((l) => l())
 }
+/** An address made for this passkey away from the Gno screen (lib/autoWallets.ts), which the server already has. */
+export const keepGnoAddress = (credentialId: string, address: string) => save(gnoStoreKey(credentialId), address)
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 /** Wallets whose address this page has already compared with the server. */

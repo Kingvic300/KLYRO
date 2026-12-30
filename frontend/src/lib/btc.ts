@@ -12,10 +12,9 @@ import { ripemd160 } from '@noble/hashes/legacy.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bech32 } from '@scure/base'
 import type { PasskeyRecord } from './passkey'
+import { BTC_PRF_SALT as PRF_SALT } from './prfSalts'
 
 const enc = new TextEncoder()
-/** Fixed forever: changing it changes every wallet's key. */
-const PRF_SALT = enc.encode('klyro/bitcoin/v1/prf-salt')
 const KEY_INFO = enc.encode("klyro/bitcoin/v1/m/84'/0'/0'/0/0")
 
 /** The native-SegWit mainnet address of a private key. */

@@ -1,4 +1,5 @@
 /** Making a wallet or signing in: passkey, PIN, or a phone by QR code. */
+import { createAccountPasskey } from '../../lib/autoAsk'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
@@ -17,7 +18,6 @@ import { lookupAccount, registerAccount, relayReady, serverSignIn } from '../../
 import {
   capabilities,
   createBrowserKey,
-  createPasskey,
   discoverPasskey,
   explainPasskeyError,
   isPhone,
@@ -121,7 +121,7 @@ export default function Onboard({ here, onBack }: { here?: boolean; onBack?: () 
       { label: 'Derive your deposit address', state: 'wait' },
     ])
     try {
-      const rec = await createPasskey(name)
+      const rec = await createAccountPasskey(name)
       // A new wallet: "Create your PIN" comes next (a browser key already opens with its own PIN).
       if (rec.kind !== 'browser') askForPin(rec.credentialId)
       await finish(rec)

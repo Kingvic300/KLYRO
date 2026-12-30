@@ -12,7 +12,8 @@ import { API_URL } from './api'
 import { evmFromInj } from './injective'
 import { isStellarAddress, strkey, strkeyDecode } from './strkey'
 import { fromB64, fromB64url, toB64url } from './bytes'
-import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord } from './passkey'
+import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord, type PrfAsk } from './passkey'
+import { alsoMakeWallets } from './autoAsk'
 import { getState, markUnlocked, setState, type Account } from './store'
 import { deriveSmartAccount, deriveVault } from './solana'
 import { loginChallenge } from '@klyro/sdk/login'
@@ -1818,12 +1819,22 @@ function signInChallenge(nonce: string | undefined) {
  * on another browser or device and synced here. Signs in to the server and links the account.
  */
 export async function signInWithAnyPasskey() {
-  const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/discover', {})
-  const assertion = await discoverAssertion(signInChallenge(ch.nonce))
-  const v = await call<{ token: string; address: string; publicKey: string; credentialId: string; label: string }>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion, device: deviceId() })
-  setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
-  writeToken(v.token, v.address)
+  type Session = { token: string; address: string; publicKey: string; credentialId: string; label: string }
+  let v!: Session
+  await alsoMakeWallets(null, async (ask) => {
+    v = await discoverOnce(ask)
+    return { wallet: v.address, credentialId: v.credentialId }
+  })
   return v
+
+  async function discoverOnce(ask?: PrfAsk) {
+    const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/discover', {})
+    const assertion = await discoverAssertion(signInChallenge(ch.nonce), ask)
+    const v = await call<Session>('POST', '/v1/stellar/auth/discover/verify', { id: ch.id, assertion, device: deviceId() })
+    setState((s) => ({ ...s, stellar: { address: v.address, createdAt: Date.now() } }))
+    writeToken(v.token, v.address)
+    return v
+  }
 }
 
 /**
@@ -1855,10 +1866,13 @@ export async function confirmFresh() {
     confirming ??= phoneConfirm().finally(() => (confirming = null))
     return confirming
   }
-  const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/challenge', { address })
-  const a = await signChallenge(rec, signInChallenge(ch.nonce))
-  const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a), device: deviceId() })
-  writeToken(v.token, address)
+  await alsoMakeWallets(address, async (ask) => {
+    const ch = await call<{ id: string; nonce?: string }>('POST', '/v1/stellar/auth/challenge', { address })
+    const a = await signChallenge(rec, signInChallenge(ch.nonce), undefined, undefined, ask)
+    const v = await call<{ token: string }>('POST', '/v1/stellar/auth/verify', { id: ch.id, publicKey: rec.publicKey, assertion: assertionWire(a), device: deviceId() })
+    writeToken(v.token, address)
+    return { wallet: address, credentialId: rec.credentialId }
+  })
 }
 
 /** Saves the face this wallet picked (0: back to the default), for everyone who sees it. */

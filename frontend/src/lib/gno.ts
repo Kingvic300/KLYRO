@@ -9,10 +9,10 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { btcDevice, prfSecret, PrfUnsupported } from './btc'
 import { gnoAddressOf, type GnoNet } from './gnoChain'
 import type { PasskeyRecord } from './passkey'
+import { GNO_PRF_SALT as PRF_SALT } from './prfSalts'
 
 const enc = new TextEncoder()
-/** Fixed forever: changing either changes every wallet's address. */
-const PRF_SALT = enc.encode('klyro/gno/v1/prf-salt')
+/** Fixed forever, like the salt: changing either changes every wallet's address. */
 const KEY_INFO = enc.encode('klyro/gno/v1/key')
 
 export const GNO: GnoNet = {

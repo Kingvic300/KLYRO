@@ -59,7 +59,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 | Sui | Address from the same passkey, sponsored gas. No limits | `service/sui/`, `gateway/sui.ts` |
 | Base, Monad, Injective, other EVM | Coinbase Smart Wallet owned by the passkeys. No limits or lock; recovered only with the recovery code | `service/evm-wallet.service.ts`, `gateway/evm-wallet.ts` |
 | Starknet | Smart account; off in production | `service/starknet/` |
-| Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF | `lib/btc.ts`, `lib/gno*.ts` |
+| Bitcoin, Gno.land | Key derived in the browser from the passkey's PRF secret (`prfSecret` in `lib/btc.ts`). Only devices with PRF. These and Solana make themselves: the sign-in prompt also returns the secrets, and an address is registered once two sign-ins agree | `lib/btc.ts`, `lib/gno*.ts`, `lib/autoAsk.ts`, `lib/autoWallets.ts` |
 | Solana (SOL, USDC) | Key derived in the browser from the Bitcoin key, so the same recovery covers it. The person pays the fee in SOL; Klyro fronts nothing. Off unless `SOL_WALLETS_ENABLED` | `lib/sol.ts`, `lib/solTx.ts`, `service/sol-wallet.service.ts`, `gateway/solana-wallet.ts` |
 | Others | Balances of watched addresses only | `gateway/chains.ts` |
 
