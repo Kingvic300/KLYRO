@@ -32,7 +32,9 @@ Klyro does not offer stocks, investments, loans or interest.
 - Sui: a Sui address from the same fingerprint or face sign-in, for SUI and USDC on Sui.
 - EVM networks (Base, Monad, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, Injective and others): Klyro can
   send USDC out to them from Stellar. On the ones that are switched on, such as Base and Monad, you
-  also have a wallet of your own that can receive and send. Limits and lock do not apply there, and
+  also have a wallet of your own that can receive and send USDC, USDT and the network's own coin (no USDT on Injective). The
+  network fee is taken from the coin you send, so you can send USDT without holding ETH or MON. USDT on Monad can be swapped to
+  USDC or cashed out to naira; USDT on Base can only be held and sent on Base. Limits and lock do not apply there, and
   guardians cannot recover it: only a recovery code or a backup passkey can (see Security).
 - Injective: where it is switched on, Klyro sends USDC or INJ there, to an inj1… or 0x… address you give: from your USDC on
   Stellar (Send, or Swap into INJ), or bought with naira. To turn INJ into USDC, open Swap and pick INJ to pay with: Klyro

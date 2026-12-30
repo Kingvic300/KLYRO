@@ -54,6 +54,8 @@ export interface Source {
   chainName: string
   symbol: string
   decimals: number
+  /** The token's contract, so a wallet pays with that very token: Optimism has two called USDT. */
+  token?: string
   /** The bridge's minimum right now, in dollars, when it is more than a few. */
   minUsd?: number
 }
@@ -62,8 +64,10 @@ export interface Source {
 async function listed(ctx: Ctx): Promise<Source[]> {
   const list = await catalog(ctx).then((c) => c.all)
   return list
+    // USD₮0 is Tether's own USDT on Arbitrum and Monad, the only one there. Optimism lists the older one as USDT, and that stays.
+    .map((t) => (t.symbol === 'USDT0' && ['arb', 'monad'].includes(t.blockchain) ? { ...t, symbol: 'USDT' } : t))
     .filter((t) => t.blockchain in CHAINS && SOURCES.has(t.symbol) && (!HOME[t.symbol] || HOME[t.symbol].includes(t.blockchain)))
-    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals }))
+    .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals, ...(t.contractAddress ? { token: t.contractAddress } : {}) }))
     .sort((a, b) => (a.symbol === 'BTC' ? -1 : b.symbol === 'BTC' ? 1 : 0) || a.symbol.localeCompare(b.symbol) || a.chainName.localeCompare(b.chainName))
 }
 

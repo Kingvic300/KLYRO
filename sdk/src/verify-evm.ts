@@ -19,7 +19,23 @@ const WALLET = parseAbi([
 const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
 
 /** The largest fee a send may carry, whatever the review says. Mainnet Ethereum is the dear one. */
-export const EVM_MAX_FEE = { ETH: '0.01', MON: '20', INJ: '0.5', USDC: '25' } as const
+export const EVM_MAX_FEE = { ETH: '0.01', MON: '20', INJ: '0.5', USDC: '25', USDT: '25' } as const
+
+/**
+ * Tether's USDT per chain id, 6 decimals on all of these. Fixed here, never taken from the server: a server that could name the token
+ * could move a different one. Read on-chain and matched against CoinGecko and NEAR Intents' own list on 2026-12-30. Optimism has two:
+ * this is USD₮0, the one Tether issues there now, not the older bridged 0x94b0…8e58. Base's is the bridge's copy, the only one there.
+ */
+export const EVM_USDT: Record<number, Address> = {
+  1: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+  10: '0x01bFF41798a0BcF287b996046Ca68b395DbC1071',
+  137: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+  143: '0xe7cd86e13AC4309349F30B3435a9d337750fC82D',
+  8453: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
+  42161: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
+  43114: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7',
+}
+const tokenOf = (asset: 'native' | 'USDC' | 'USDT', c: { chainId: number; usdc: string }) => (asset === 'USDT' ? EVM_USDT[c.chainId] : c.usdc)
 
 export interface EvmCheck {
   /** The operation as the server sent it (numbers as strings). */
@@ -28,7 +44,7 @@ export interface EvmCheck {
   /** The hash the passkey is asked to sign. */
   challenge: string
   to: string
-  asset: 'native' | 'USDC'
+  asset: 'native' | 'USDC' | 'USDT'
   amount: string
   /** ETH, MON or INJ. */
   native: string
@@ -108,7 +124,8 @@ function inspect(c: { op: Record<string, string>; chainId: number; challenge: st
 export function checkEvmSend(c: EvmCheck): void {
   const { payload } = inspect(c)
   const decimals = c.asset === 'native' ? 18 : 6
-  const symbol = c.asset === 'native' ? c.native : 'USDC'
+  const symbol = c.asset === 'native' ? c.native : c.asset
+  const token = tokenOf(c.asset, c)
   const cap = EVM_MAX_FEE[symbol as keyof typeof EVM_MAX_FEE]
   const amount = parseUnits(c.amount, decimals)
   const fee = parseUnits(c.fee, decimals)
@@ -120,7 +137,7 @@ export function checkEvmSend(c: EvmCheck): void {
       if (call.data !== '0x') fail('The transaction does something other than send')
       transfers.push({ to: call.target, amount: call.value })
     } else {
-      if (!same(call.target, c.usdc) || call.value !== 0n) fail('The transaction touches something other than USDC')
+      if (!token || !same(call.target, token) || call.value !== 0n) fail(`The transaction touches something other than ${symbol}`)
       const d = decodeFunctionData({ abi: ERC20, data: call.data })
       transfers.push({ to: d.args[0] as string, amount: d.args[1] as bigint })
     }
@@ -142,7 +159,7 @@ export interface EvmOwnersCheck {
   recovery?: string | null
   /** The fee the review showed, and what it is paid in. */
   fee: string
-  feeAsset: 'native' | 'USDC'
+  feeAsset: 'native' | 'USDC' | 'USDT'
   native: string
   usdc: string
 }
@@ -152,7 +169,7 @@ export function checkEvmOwners(c: EvmOwnersCheck): void {
   const { payload } = inspect(c)
   const native = c.feeAsset === 'native'
   const decimals = native ? 18 : 6
-  const cap = EVM_MAX_FEE[(native ? c.native : 'USDC') as keyof typeof EVM_MAX_FEE]
+  const cap = EVM_MAX_FEE[(native ? c.native : c.feeAsset) as keyof typeof EVM_MAX_FEE]
   const fee = parseUnits(c.fee, decimals)
   if (!cap || fee > parseUnits(cap, decimals)) fail('The fee is too high')
   const [charge, ...more] = payload
@@ -161,7 +178,8 @@ export function checkEvmOwners(c: EvmOwnersCheck): void {
     if (charge!.data !== '0x' || charge!.value !== fee) fail('The fee differs from the one shown')
     return
   }
-  if (!same(charge!.target, c.usdc) || charge!.value !== 0n) fail('The fee is not a USDC payment')
+  const token = tokenOf(c.feeAsset, c)
+  if (!token || !same(charge!.target, token) || charge!.value !== 0n) fail(`The fee is not a ${c.feeAsset} payment`)
   const d = decodeFunctionData({ abi: ERC20, data: charge!.data })
   if (d.functionName !== 'transfer' || (d.args[1] as bigint) !== fee) fail('The fee differs from the one shown')
 }

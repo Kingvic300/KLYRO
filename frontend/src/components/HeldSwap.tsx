@@ -46,6 +46,8 @@ export function HeldSwap({ coin, start = '', onPick, onDone }: { coin: HeldCoin;
   // Klyro's fee is added to a swap made on the coin's own network, so the whole balance cannot be swapped.
   const most = coin.network.toStellar && coin.asset === 'native' && usd ? Math.max(0, Math.floor(((kept - 0.1 / usd) / 1.004) * 1e6) / 1e6) : kept
   const want = Number(amount) || 0
+  // Circle carries USDC, and the network's own coin once swapped there. USDT goes through the bridge.
+  const circle = !!coin.network.toStellar && coin.asset !== 'USDT'
   const over = want > most
 
   useEffect(() => {
@@ -65,7 +67,7 @@ export function HeldSwap({ coin, start = '', onPick, onDone }: { coin: HeldCoin;
     if (!rec) return
     setBusy(true)
     try {
-      if (coin.network.toStellar) {
+      if (circle) {
         const d = await evmWallet.prepare({ wallet, publicKey: rec.publicKey, network: coin.network.id, asset: coin.asset, amount, burn: { recipient: wallet } }).catch((e: unknown) => {
           // No fair price there now: the bridge below can still do it.
           if (e instanceof StellarError && ['no_route', 'poor_price', 'cctp_off'].includes(e.code)) return null
@@ -165,7 +167,7 @@ export function HeldSwap({ coin, start = '', onPick, onDone }: { coin: HeldCoin;
           }
         />
         <p className="text-xs text-dim">
-          From your {coin.network.name} wallet, into your Klyro balance as USDC on Stellar. {coin.network.toStellar ? (coin.asset === 'native' ? `It is swapped on ${coin.network.name} and sent through Circle in one step. If the swap can't be made, nothing leaves your wallet.` : 'It is sent through Circle.') : `A cross-chain swap network does the swap; if it can't finish, your ${coin.symbol} goes back to your ${coin.network.name} wallet.`}
+          From your {coin.network.name} wallet, into your Klyro balance as USDC on Stellar. {circle ? (coin.asset === 'native' ? `It is swapped on ${coin.network.name} and sent through Circle in one step. If the swap can't be made, nothing leaves your wallet.` : 'It is sent through Circle.') : `A cross-chain swap network does the swap; if it can't finish, your ${coin.symbol} goes back to your ${coin.network.name} wallet.`}
         </p>
         {over && <p className="rounded-xl bg-warn/10 px-4 py-3 text-sm text-warn">{want <= Number(coin.balance) ? `Keep a little ${coin.symbol} for the network fee: swap at most ${most}.` : `You have ${coin.balance} ${coin.symbol}.`}</p>}
         {direct ? (

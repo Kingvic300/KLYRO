@@ -38,6 +38,8 @@ import { CancelScreen, type Cancelling } from '../../components/CancelScreen'
 import {
   bridge,
   crossChain,
+  evmAssetOf,
+  evmCoins,
   evmWallet,
   myAddress,
   receiveCrypto,
@@ -45,6 +47,7 @@ import {
   type BridgeDestination,
   type BridgeOrigin, type EvmOrigin,
   type CrossChainRoute,
+  type EvmAsset,
   type EvmNetwork,
   type ReceiveOrder,
   type ReceiveSource,
@@ -135,7 +138,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const evmHome = usePrivate((a) => evmWallet.home(a))
   const mine = evmHome.data?.address ?? null
   const evmHeld = (id: string) => evmHome.data?.networks.find((n) => n.id === id)?.balances
-  const worth = useWorth({ USDC: 1, XLM: 1, ETH: 1, MON: 1, SUI: 1, INJ: 1 })
+  const worth = useWorth({ USDC: 1, USDT: 1, XLM: 1, ETH: 1, MON: 1, SUI: 1, INJ: 1 })
   const usdOf = (symbol: string, n: number) => n * (worth.rows.find((r) => r.symbol === symbol)?.price ?? 0)
   const { state: wallet } = useStellarState()
   const [cctp, setCctp] = useState<CrossChainRoute[] | null>(null)
@@ -150,7 +153,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // Paying the bridge from Sui: the Sui review sheet, then the deposit is reported.
   const [suiPay, setSuiPay] = useState<{ id: string; to: string; asset: SuiAsset; amount: string; forWhom?: string } | null>(null)
   // Paying from Base, Monad or Ethereum: that network's own review. `order` when it goes through the bridge.
-  const [evmPay, setEvmPay] = useState<{ network: EvmNetwork; to: string; asset: 'USDC' | 'native'; amount: string; forWhom?: string; order?: string } | null>(null)
+  const [evmPay, setEvmPay] = useState<{ network: EvmNetwork; to: string; asset: EvmAsset; amount: string; forWhom?: string; order?: string } | null>(null)
   // Just sent from an account on another network. `way`: still travelling, or not confirmed yet.
   const [won, setWon] = useState<{ way: boolean; amount: string; asset: string; from: string; to: string; url?: string } | null>(null)
   // Handed over from Pay (?chain=sui&to=0x…): the network and recipient, already chosen.
@@ -178,14 +181,14 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // An 0x address is good on every EVM network, so with none named it starts on the one where this wallet holds the most.
   const heldMost = evmNets
     .filter((n) => dests?.some((d) => d.chain === n.id))
-    .map((n) => ({ id: n.id, usd: usdOf('USDC', Number(evmHeld(n.id)?.USDC ?? 0)) + usdOf(n.native, Number(evmHeld(n.id)?.[n.native] ?? 0)) }))
+    .map((n) => ({ id: n.id, usd: evmCoins(n).reduce((sum, c) => sum + usdOf(c.symbol, Number(evmHeld(n.id)?.[c.symbol] ?? 0)), 0) }))
     .sort((a, b) => b.usd - a.usd)[0]
   const chain = (dests?.some((d) => d.chain === picked) ? picked : '') || (handed ? chainOf(handed.chain) : heldMost && heldMost.usd >= 0.05 ? heldMost.id : (dests?.find((d) => d.chain === 'base')?.chain ?? dests?.[0]?.chain ?? ''))
   // Reached by Circle alone (Injective): only dollars on Stellar, or coins already there, can go there.
   const circleOnly = !!dests?.find((d) => d.chain === chain)?.tokens.every((t) => !t.assetId)
   // What the wallet holds on that network, dearest first.
   const evmHere = evmNets.find((n) => n.id === chain)
-  const here = (evmHere ? ['USDC', evmHere.native].map((a) => ({ chain: chain as OriginChain, asset: a, n: Number(evmHeld(chain)?.[a] ?? 0) })) : chain === 'sui' && suiState?.canSend ? ['USDC', 'SUI'].map((a) => ({ chain: 'sui' as const, asset: a, n: Number(suiState.balances[a] ?? 0) })) : [])
+  const here = (evmHere ? evmCoins(evmHere).map(({ symbol: a }) => ({ chain: chain as OriginChain, asset: a, n: Number(evmHeld(chain)?.[a] ?? 0) })) : chain === 'sui' && suiState?.canSend ? ['USDC', 'SUI'].map((a) => ({ chain: 'sui' as const, asset: a, n: Number(suiState.balances[a] ?? 0) })) : [])
     .filter((x) => x.n > 0 && usdOf(x.asset, x.n) >= 0.05 && (!payee || payee.assets.includes(x.asset)))
     .sort((a, b) => usdOf(b.asset, b.n) - usdOf(a.asset, a.n))[0]
   const src: { chain: OriginChain; asset: string } = (srcPicked && (srcPicked.chain === chain || (circleOnly ? srcPicked.chain === 'stellar' && srcPicked.asset === 'USDC' : !STAYS.includes(srcPicked.chain))) ? srcPicked : null) ?? (here && !bridgeIn ? { chain: here.chain, asset: here.asset } : { chain: 'stellar', asset: 'USDC' })
@@ -275,7 +278,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   // Every coin the wallet can pay this with: any the bridge takes, and any already on the network it is going to.
   const bridges = [...(bridged?.origins ?? [{ chain: 'stellar', assets: ['USDC', 'XLM'] }]), ...(bridged?.evmOrigins ?? [])] as { chain: OriginChain; assets: string[] }[]
   const sources = [
-    ...(evmHere ? [{ chain: chain as OriginChain, assets: ['USDC', evmHere.native] }] : chain === 'sui' && suiState?.canSend ? [{ chain: 'sui' as OriginChain, assets: ['USDC', 'SUI'] }] : []),
+    ...(evmHere ? [{ chain: chain as OriginChain, assets: evmCoins(evmHere).map((c) => c.symbol) }] : chain === 'sui' && suiState?.canSend ? [{ chain: 'sui' as OriginChain, assets: ['USDC', 'SUI'] }] : []),
     ...(circleOnly ? [{ chain: 'stellar' as OriginChain, assets: ['USDC'] }] : bridges.filter((o) => o.chain !== chain)),
   ]
     .flatMap((o) => o.assets.map((a) => ({ chain: o.chain, asset: a, balance: Number(balances[o.chain]?.[a] ?? 0) })))
@@ -288,7 +291,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   const limits = route?.limits
   const okAmount = viaCctp
     ? /^\d{1,9}(\.\d{1,6})?$/.test(amount) && !!limits && Number(amount) >= limits.minUsdc && Number(amount) <= limits.maxUsdc
-    : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset === 'USDC' ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
+    : (fromStellar ? /^\d{1,9}(\.\d{1,7})?$/ : srcNet && asset !== srcNet.native ? /^\d{1,12}(\.\d{1,6})?$/ : /^\d{1,12}(\.\d{1,9})?$/).test(amount) && Number(amount) > 0
   const seen = identify(to)
   /** Networks this address belongs to instead, when it is not one of this network's. */
   const elsewhere = seen && !seen.typo && !seen.chains.includes(chain) ? seen.chains : []
@@ -319,7 +322,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         if (now.address.toLowerCase() !== to.trim().toLowerCase()) throw new Error(`${payee.id} has a new ${payee.network} address. Go back and pick ${payee.network} again.`)
       }
       if (direct) {
-        if (srcNet) return setEvmPay({ network: srcNet, to: injTo ?? to.trim(), asset: asset === 'USDC' ? 'USDC' : 'native', amount })
+        if (srcNet) return setEvmPay({ network: srcNet, to: injTo ?? to.trim(), asset: evmAssetOf(srcNet, asset), amount })
         return setSuiPay({ id: '', to: to.trim(), asset: asset as SuiAsset, amount })
       }
       if (viaCctp) {
@@ -339,7 +342,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         const forWhom = `They get about ${q.order.expectedOut} ${q.order.to.symbol} on ${q.order.to.chainName}, at least ${q.order.minOut}, at ${short(to.trim())}.${q.klyroFee && src.chain === 'sui' ? ` Klyro's fee is ${q.klyroFee.amount} ${q.klyroFee.asset} (${q.klyroFee.bps / 100}%), on top.` : ''} If the swap network can't finish, it comes back to your ${ORIGIN_NAME[src.chain]} wallet.`
         if (srcNet) {
           if (!mine || q.pay.from.toLowerCase() !== mine.toLowerCase() || !/^0x[0-9a-fA-F]{40}$/.test(q.pay.to)) throw new Error('The bridge quote does not match this wallet. Nothing was signed.')
-          return setEvmPay({ network: srcNet, to: q.pay.to, asset: asset === 'USDC' ? 'USDC' : 'native', amount, order: q.order.id, forWhom })
+          return setEvmPay({ network: srcNet, to: q.pay.to, asset: evmAssetOf(srcNet, asset), amount, order: q.order.id, forWhom })
         }
         if (src.chain === 'sui') return setSuiPay({ id: q.order.id, to: q.pay.to, asset: asset as SuiAsset, amount, forWhom })
         const sent = await reviewStellar({ type: 'transfer', asset, to: q.pay.to, amount }, { network: 'starknet' })
@@ -398,7 +401,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
         onSent={async (r) => {
           // It also watches the chain itself, so a miss here is harmless.
           if (evmPay.order) await bridge.deposit(address, evmPay.order, r.hash).catch(() => {})
-          sentNow({ way: !!evmPay.order || !!r.pending, amount: evmPay.amount, asset: evmPay.asset === 'USDC' ? 'USDC' : evmPay.network.native, from: evmPay.network.name, url: r.explorer })
+          sentNow({ way: !!evmPay.order || !!r.pending, amount: evmPay.amount, asset: evmPay.asset === 'native' ? evmPay.network.native : evmPay.asset, from: evmPay.network.name, url: r.explorer })
           setEvmPay(null)
         }}
       />

@@ -11,32 +11,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
 import { ApiError, bad, notFound, unavailable } from '../exception/errors'
-import {
-  addressOwner,
-  addressSignature,
-  balancesOn,
-  buildOperation,
-  expectedGas,
-  handleOpsGas,
-  isAddressOwner,
-  opIn,
-  opOut,
-  evmNet,
-  evmNets,
-  ownerOf,
-  ownersOn,
-  ownerSync,
-  paymasterDeposit,
-  publicClient,
-  sponsor,
-  submitOperation,
-  transferCall,
-  walletAddressOf,
-  walletSignature,
-  type EvmNet,
-  type Op06,
-  type Sponsor,
-} from '../gateway/evm-wallet'
+import { addressOwner, addressSignature, balancesOn, buildOperation, expectedGas, handleOpsGas, isAddressOwner, opIn, opOut, evmNet, evmNets, ownerOf, ownersOn, ownerSync, paymasterDeposit, publicClient, sponsor, submitOperation, transferCall, walletAddressOf, walletSignature, type EvmNet, type Op06, type Sponsor, type Asset, symbolOn, decimalsOf, holds, heldOf } from '../gateway/evm-wallet'
 import { quoteUsdc } from '../gateway/evm-dex'
 import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
@@ -61,7 +36,7 @@ const prepareSchema = z.object({
   network: z.string().max(20),
   // Not needed for a burn to Stellar, which only ever goes to the caller's own account.
   to: z.string().refine(isAddress, 'must be a 0x address').optional(),
-  asset: z.enum(['native', 'USDC']),
+  asset: z.enum(['native', 'USDC', 'USDT']),
   amount,
   burn: z.object({ recipient: z.string().regex(/^C[A-Z2-7]{55}$/) }).optional(),
   /** USDC to the network's own coin, staying in this wallet. `amount` is all the USDC that leaves, the network fee included. */
@@ -85,7 +60,7 @@ const claimSubmitSchema = z.object({ id: z.string().max(64), signature: z.string
 const devicesSchema = z.object({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/), publicKey: z.string().min(40).max(100), network: z.string().max(20) })
 const recoverySchema = z.object({ wallet: z.string().regex(/^C[A-Z2-7]{55}$/), publicKey: z.string().min(40).max(100), network: z.string().max(20), owner: evmAddress.nullable() })
 /** With the recovery code: everything of one coin to `to`, or (without `to`) the wallet's current devices put back as owners. */
-const codeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), network: z.string().max(20), to: evmAddress.optional(), asset: z.enum(['native', 'USDC']).default('USDC') })
+const codeSchema = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), network: z.string().max(20), to: evmAddress.optional(), asset: z.enum(['native', 'USDC', 'USDT']).default('USDC') })
 const codeSubmitSchema = z.object({ id: z.string().max(64), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) })
 
 interface Prep {
@@ -141,7 +116,7 @@ export class EvmWalletService {
 
   config() {
     const sp = this.ctx.cfg.EVM_WALLETS_ENABLED ? sponsor(this.ctx) : null
-    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id), toNative: kyberOn(this.ctx, n.chain.id) })) } : { enabled: false }
+    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, ...(n.usdt ? { usdt: n.usdt } : {}), explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id), toNative: kyberOn(this.ctx, n.chain.id) })) } : { enabled: false }
   }
 
   /** Address, and per network: balances, whether it is deployed, and whether its owners match the wallet's passkeys. */
@@ -163,7 +138,7 @@ export class EvmWalletService {
             owners: live?.length ?? 0,
             /** The recovery code's address here, or null when there is none. */
             recovery: owners?.filter(isAddressOwner).map((o) => `0x${o.slice(26)}`.toLowerCase())[0] ?? null,
-            balances: { [n.native.symbol]: formatUnits(bal.native, 18), USDC: formatUnits(bal.usdc, 6) },
+            balances: { [n.native.symbol]: formatUnits(bal.native, 18), USDC: formatUnits(bal.usdc, 6), ...(n.usdt ? { USDT: formatUnits(bal.usdt, 6) } : {}) },
             sponsored: dep !== null && dep > 0n,
             explorer: `${n.explorer}/address/${k.address}`,
           }
@@ -175,14 +150,14 @@ export class EvmWalletService {
     return { address: getAddress(k.address), networks }
   }
 
-  /** What an operation costs the person: the expected network cost, marked up, never under the minimum, in either coin. */
+  /** What an operation costs the person: the expected network cost, marked up, never under the minimum, in the coin sent. */
   private async feeFor(n: EvmNet, deploying: boolean, calls: number, extraGas = 0n) {
     const cfg = this.ctx.cfg
     const [gasPrice, nativeUsd] = await Promise.all([publicClientFees(n), usdPrice(this.ctx, n.native.gecko)])
     const costWei = (expectedGas(deploying, calls) + extraGas) * gasPrice
     if (nativeUsd === null) throw unavailable(`Prices are unavailable, so the ${n.name} fee can't be worked out. Try again in a minute.`, 'no_price')
     const feeUsd = Math.max(cfg.EVM_FEE_MIN_USD, (Number(costWei) / 1e18) * nativeUsd * (1 + cfg.EVM_FEE_MARKUP_BPS / 10_000))
-    return (asset: 'native' | 'USDC') => ({ feeUsd, fee: asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6) })
+    return (asset: Asset) => ({ feeUsd, fee: asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6) })
   }
 
   private async assertDeposit(n: EvmNet, sp: Sponsor, op: Op06) {
@@ -203,18 +178,19 @@ export class EvmWalletService {
   private async prepareOwners(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, owners: Hex[] | null, sync: ReturnType<typeof ownerSync>, ownerIndex: number, kind: 'set' | 'off' | 'restored' | 'devices', who: { publicKey?: string; code?: string }) {
     if (!sync.length) return { done: true as const, id: null, challenge: null, blocked: false }
     const [bal, quote] = await Promise.all([balancesOn(n, w.address), this.feeFor(n, owners === null, sync.length + 1)])
-    const asset = bal.usdc >= quote('USDC').fee ? 'USDC' : 'native'
+    // USDT only when nothing else can pay: an app from before it cannot check a fee in USDT.
+    const asset = (['USDC', 'native', ...(n.usdt ? (['USDT'] as const) : [])] as Asset[]).find((a) => heldOf(bal, a) >= quote(a).fee) ?? 'native'
     const { fee, feeUsd } = quote(asset)
-    const symbol = asset === 'native' ? n.native.symbol : 'USDC'
-    const amount = trim(formatUnits(fee, asset === 'native' ? 18 : 6))
+    const symbol = symbolOn(n, asset)
+    const amount = trim(formatUnits(fee, decimalsOf(asset)))
     const collector = getAddress(this.ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
-    const short = (asset === 'native' ? bal.native : bal.usdc) < fee
+    const short = heldOf(bal, asset) < fee
     const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.`, devices: `The devices on your Klyro account, and only those, will be able to use your ${n.name} wallet.` }[kind]
     const preview = {
       title: { set: `Protect ${n.name}`, off: `Remove the code from ${n.name}`, restored: `Restore ${n.name}`, devices: `Update your devices on ${n.name}` }[kind],
       summary: `${what} Fee: ${amount} ${symbol} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid from this wallet.`,
       network: n.id,
-      risks: short ? [{ level: 'block' as const, code: 'balance', title: `Not enough on ${n.name} for the fee`, explain: `The fee is about $${feeUsd.toFixed(2)}, paid in USDC or ${n.native.symbol} from your ${n.name} wallet.` }] : [],
+      risks: short ? [{ level: 'block' as const, code: 'balance', title: `Not enough on ${n.name} for the fee`, explain: `The fee is about $${feeUsd.toFixed(2)}, paid in USDC, ${n.usdt ? 'USDT ' : ''}or ${n.native.symbol} from your ${n.name} wallet.` }] : [],
       effects: [{ asset: symbol, delta: `-${amount}` }],
       fee: { amount, asset: symbol, usd: Number(feeUsd.toFixed(4)), to: collector },
       feePaidBy: 'you',
@@ -297,16 +273,16 @@ export class EvmWalletService {
     const ownerIndex = owners?.findIndex((o) => o.toLowerCase() === me) ?? -1
     if (!owners || ownerIndex < 0) throw new ApiError(409, 'not_owner', `This code was not set up on ${n.name}, so it cannot open the wallet there.`)
     const w = { wallet: v.wallet, address: k.address, first: ownerOf(k.first) }
+    if (!holds(n, i.asset)) throw bad(`USDT is not on ${n.name}.`, 'unsupported')
     if (!i.to) return this.prepareOwners(n, sp, w, owners, ownerSync(k.address, owners, k.passkeys.map(ownerOf), me), ownerIndex, 'restored', { code: v.evm_owner })
 
     const to = getAddress(i.to)
     if (to.toLowerCase() === k.address.toLowerCase()) throw bad('Enter a different address: that is the wallet you are moving money out of.')
     const [bal, quote] = await Promise.all([balancesOn(n, k.address), this.feeFor(n, false, 2)])
     const { fee, feeUsd } = quote(i.asset)
-    const native = i.asset === 'native'
-    const symbol = native ? n.native.symbol : 'USDC'
-    const decimals = native ? 18 : 6
-    const units = (native ? bal.native : bal.usdc) - fee
+    const symbol = symbolOn(n, i.asset)
+    const decimals = decimalsOf(i.asset)
+    const units = heldOf(bal, i.asset) - fee
     if (units <= 0n) throw bad(`The ${symbol} on ${n.name} is less than the fee to move it.`, 'balance')
     const amount = trim(formatUnits(units, decimals))
     const feeText = trim(formatUnits(fee, decimals))
@@ -396,7 +372,9 @@ export class EvmWalletService {
     if (!k.passkeys.some((p) => sameKey(p, mine))) throw new ApiError(403, 'forbidden', 'This passkey is not one of the wallet’s.')
     const me = ownerOf(mine)
     const first = ownerOf(k.first)
+    if (!holds(n, i.asset)) throw bad(`USDT is not on ${n.name}.`, 'unsupported')
     if (i.burn) {
+      if (i.asset === 'USDT') throw bad('Circle only moves USDC. Swap USDT to USDC instead.', 'unsupported')
       // To this wallet's own Stellar account, burned through Circle as USDC. The network's own coin is swapped to USDC first, in
       // the same operation. Anything else is refused here, and again on the phone.
       if (i.burn.recipient !== i.wallet) throw bad('USDC can only be sent to your own Stellar account this way.')
@@ -417,12 +395,12 @@ export class EvmWalletService {
     if (ownerIndex < 0) throw new ApiError(409, 'not_owner', `This device isn't on your ${n.name} wallet yet. Send once from the device you first set Klyro up on, and it adds this one.`)
 
     const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = []
-    const symbol = i.asset === 'native' ? n.native.symbol : 'USDC'
-    const decimals = i.asset === 'native' ? 18 : 6
+    const symbol = symbolOn(n, i.asset)
+    const decimals = decimalsOf(i.asset)
     const units = parseUnits(i.amount, decimals)
     if (units <= 0n) throw bad('Enter an amount.')
     if (!mineOnly && to.toLowerCase() === k.address.toLowerCase()) risks.push({ level: 'block', code: 'self', title: 'Sending to yourself', explain: 'The recipient is this same wallet.' })
-    const have = i.asset === 'native' ? bal.native : bal.usdc
+    const have = heldOf(bal, i.asset)
     if (have < units) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `The wallet holds ${formatUnits(have, decimals)} ${symbol} on ${n.name}.` })
     const used = Number((await ctx.redis.get(`evm:ops:${i.wallet}:${n.id}:${today()}`)) ?? 0)
     if (used >= ctx.cfg.EVM_SPONSOR_DAILY_OPS) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })

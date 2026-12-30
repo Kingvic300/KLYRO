@@ -5,7 +5,7 @@
  *
  *   Stellar  new ledgers' transfer events (its RPC cannot push), one read for all wallets
  *   Sui      the network's checkpoint stream
- *   EVM      USDC transfers pushed by Base and Monad; their own coins leave no event, so one call reads all of those
+ *   EVM      USDC and USDT transfers pushed by Base and Monad; their own coins leave no event, so one call reads all of those
  *   Solana   account notifications
  */
 import { Address, scValToNative, xdr } from '@stellar/stellar-sdk'
@@ -192,7 +192,7 @@ function evmOne(ctx: Ctx, n: EvmNet, changed: (address: string) => void): Feed {
     old = [...old, ...subs]
     subs = []
     const who = watched.map(topicOf)
-    for (const topics of [[TRANSFER, null, who], [TRANSFER, who]]) asked.add(ws.send('eth_subscribe', ['logs', { address: n.usdc, topics }]))
+    for (const topics of [[TRANSFER, null, who], [TRANSFER, who]]) asked.add(ws.send('eth_subscribe', ['logs', { address: n.usdt ? [n.usdc, n.usdt] : n.usdc, topics }]))
   }
   const ws = socket(ctx, n.id, wsUrl(n), {
     opened(again) {

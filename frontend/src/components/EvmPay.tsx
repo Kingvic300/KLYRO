@@ -48,7 +48,7 @@ export function EvmPay({ network, to, asset, amount, forWhom, onSent, onCancel }
           <SkeletonLines lines={3} />
         ) : (
           <>
-            <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={asset === 'USDC' ? 'USDC' : network.native} /></p>
+            <p className="font-medium">{review.preview.title} <Approx amount={amount} symbol={asset === 'native' ? network.native : asset} /></p>
             {forWhom ? <p>{forWhom}</p> : <p className="font-mono text-xs break-all">{to}</p>}
             <p className="text-dim">
               Network fee: {review.preview.fee.amount} {review.preview.fee.asset} <Approx amount={review.preview.fee.usd} symbol="USD" className="text-sm" />, on top of the amount.

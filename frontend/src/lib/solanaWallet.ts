@@ -1,5 +1,5 @@
 /**
- * The person's Solana addresses: the wallet's own (lib/sol.ts), then any they added to watch. Their SOL, and the USDC of the
+ * The person's Solana addresses: the wallet's own (lib/sol.ts), then any they added to watch. Their SOL, and the USDC and USDT of the
  * wallet's own, show beside the other coins and count in the balance.
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -42,7 +42,7 @@ export function useWithSolana(balances: Record<string, string> | undefined) {
     const wallet = myAddress()
     if (wallet && !ownSolana()) own.get(wallet).then((w) => w.address && rememberOwnSolana(wallet, w.address), () => {})
   }, [])
-  const [sol, setSol] = useState<{ key: string; amount: number; usdc: number } | null>(null)
+  const [sol, setSol] = useState<{ key: string; amount: number; usdc: number; usdt: number } | null>(null)
   useEffect(() => {
     if (!key) return
     let live = true
@@ -52,12 +52,12 @@ export function useWithSolana(balances: Record<string, string> | undefined) {
           if (a === ownSolana()) {
             const w = await own.get(myAddress()!)
             if (w.address && w.balanceKnown === false) throw new Error('unread')
-            return { sol: Number(w.sol) / 1e9, usdc: Number(w.usdc) / 1e6 }
+            return { sol: Number(w.sol) / 1e9, usdc: Number(w.usdc) / 1e6, usdt: Number(w.usdt ?? 0) / 1e6 }
           }
-          return market.balances('solana', a).then((r) => ({ sol: r.holdings.find((h) => h.symbol === 'SOL')?.amount ?? 0, usdc: 0 }))
+          return market.balances('solana', a).then((r) => ({ sol: r.holdings.find((h) => h.symbol === 'SOL')?.amount ?? 0, usdc: 0, usdt: 0 }))
         }),
       ).then(
-        (all) => live && setSol({ key, amount: all.reduce((n, x) => n + x.sol, 0), usdc: all.reduce((n, x) => n + x.usdc, 0) }),
+        (all) => live && setSol({ key, amount: all.reduce((n, x) => n + x.sol, 0), usdc: all.reduce((n, x) => n + x.usdc, 0), usdt: all.reduce((n, x) => n + x.usdt, 0) }),
         // Unreadable right now: keep what was last read rather than show zero.
         () => {},
       )
@@ -68,5 +68,5 @@ export function useWithSolana(balances: Record<string, string> | undefined) {
       clearInterval(t)
     }
   }, [key])
-  return useMemo(() => (balances && key && sol?.key === key ? { ...balances, SOL: String(Number(balances.SOL ?? 0) + sol.amount), ...(sol.usdc > 0 ? { USDC: String(+(Number(balances.USDC ?? 0) + sol.usdc).toFixed(7)) } : {}) } : balances), [balances, key, sol])
+  return useMemo(() => (balances && key && sol?.key === key ? { ...balances, SOL: String(Number(balances.SOL ?? 0) + sol.amount), ...(sol.usdc > 0 ? { USDC: String(+(Number(balances.USDC ?? 0) + sol.usdc).toFixed(7)) } : {}), ...(sol.usdt > 0 ? { USDT: String(+(Number(balances.USDT ?? 0) + sol.usdt).toFixed(7)) } : {}) } : balances), [balances, key, sol])
 }

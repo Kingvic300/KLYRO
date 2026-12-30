@@ -40,6 +40,9 @@ const TOKENS = [
   { assetId: 'nep141:sol-eth', blockchain: 'sol', symbol: 'ETH', decimals: 8 },
   { assetId: 'nep245:stellar-usdc', blockchain: 'stellar', symbol: 'USDC', decimals: 7 },
   { assetId: 'nep141:stellar-xlm', blockchain: 'stellar', symbol: 'XLM', decimals: 7 },
+  { assetId: 'nep141:arb-usdt0', blockchain: 'arb', symbol: 'USDT0', decimals: 6, contractAddress: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9' },
+  { assetId: 'nep245:op-usdt', blockchain: 'op', symbol: 'USDT', decimals: 6, contractAddress: '0x94b008aa00579c1307b0ef2c499ad98a8ce58e58' },
+  { assetId: 'nep245:op-usdt0', blockchain: 'op', symbol: 'USDT0', decimals: 6, contractAddress: '0x01bff41798a0bcf287b996046ca68b395dbc1071' },
 ]
 
 /** 1Click and Horizon, as the order sees them. */
@@ -81,7 +84,10 @@ describe('receiving from other chains', () => {
 
   it('offers native BTC, ETH, MON and USDT, never wrapped copies', async () => {
     const s = await sources(ctx)
-    expect(s.map((x) => `${x.symbol}@${x.chain}`)).toEqual(['BTC@btc', 'ETH@base', 'MON@monad', 'USDT@tron'])
+    expect(s.map((x) => `${x.symbol}@${x.chain}`)).toEqual(['BTC@btc', 'ETH@base', 'MON@monad', 'USDT@arb', 'USDT@op', 'USDT@tron'])
+    // Arbitrum's USD₮0 is its USDT. Optimism has two: the one listed as USDT stays, and says which contract it is.
+    expect(s.find((x) => x.chain === 'arb')).toMatchObject({ assetId: 'nep141:arb-usdt0', token: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9' })
+    expect(s.find((x) => x.chain === 'op')).toMatchObject({ assetId: 'nep245:op-usdt', token: '0x94b008aa00579c1307b0ef2c499ad98a8ce58e58' })
   })
 
   it('quotes to the paymaster with the sender as refund address; refuses a bad refund address', async () => {

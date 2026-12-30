@@ -18,6 +18,11 @@ account has it. Nothing is created per account.
 3. `npx tsx --env-file=.env scripts/evm-paymaster.ts --send --deposit=arbitrum:<amount>` (one chain at a time).
 4. Add the id to `EVM_WALLET_NETWORKS` on the server, recreate `klyro-api`, and make one small send.
 
+USDT is held and sent on all of these except Injective, with the fee taken in USDT. The contracts are fixed in `EVM_USDT`
+(`sdk/src/verify-evm.ts`). `npx tsx scripts/evm-usdt-check.ts <id>` sends some in simulation and spends nothing; all seven passed
+on 2026-12-30. Optimism has two tokens called USDT: Klyro holds USD₮0 (`0x01bF…1071`), and NEAR Intents lists the older one as
+USDT, so USDT held on Optimism can be sent but not cashed out. Base's has no bridge route at all.
+
 Ids: `ethereum`, `arbitrum`, `optimism`, `polygon`, `avalanche`, `injective`.
 
 ## Ethereum, Arbitrum and Optimism

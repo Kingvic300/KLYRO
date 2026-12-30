@@ -21,7 +21,7 @@ import { byCode, openVault, secretFrom, type CodeNetwork, type CodeSui } from '.
 import type { Vault } from '../lib/recoveryKey'
 import { deliver } from '../lib/sol'
 import { buildSol, parseSolAddress, planSol, SOL_DECIMALS, solSeed, solText, unitsText, type SolAsset, type SolInfo } from '../lib/solTx'
-import { evmWallet, StellarError, type EvmAsset, type EvmNetwork } from '../lib/stellar'
+import { evmCoins, evmWallet, StellarError, type EvmAsset, type EvmNetwork } from '../lib/stellar'
 
 const SATS = 100_000_000
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
@@ -269,7 +269,7 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
                 <p className="text-xs text-dim">Your recovered Stellar account's device takes control of this wallet, and the lost ones are removed.</p>
               </div>
             )}
-            {([['USDC', 'USDC'], ['native', n.net!.native]] as const).map(([asset, symbol]) => (
+            {evmCoins(n.net!).map(({ asset, symbol }) => (
               <MoveOut key={asset} symbol={symbol} network={n.name} amount={n.balances?.[symbol] ?? '0'} empty={!(Number(n.balances?.[symbol]) > 0)} valid={isEvm} placeholder={`0x… on ${n.name}`} busy={busy} onGo={(to) => moveEvm(n, asset, to)} />
             ))}
           </div>

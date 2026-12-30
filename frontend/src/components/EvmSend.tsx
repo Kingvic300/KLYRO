@@ -13,7 +13,7 @@ import { SignInPrompt, usePrivate } from './StellarGate'
 import { SuccessScreen } from './SuccessScreen'
 import { toast } from './Toast'
 import { useStore } from '../lib/store'
-import { bridge, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmOrigin, type EvmPrepared } from '../lib/stellar'
+import { bridge, evmCoins, evmWallet, sendEvm, short, type EvmAsset, type EvmNetwork, type EvmOrigin, type EvmPrepared } from '../lib/stellar'
 import { Spin } from './Spin'
 import { BRIDGE_CHAIN } from './PayFrom'
 import { bareName, ids, isTypedId } from '../lib/ids'
@@ -45,7 +45,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const [who, setWho] = useState<{ key: string; id: string; address: string } | null>(null)
   const [whoError, setWhoError] = useState('')
   const [amount, setAmount] = useState('')
-  const money = useMoney('ETH', 'MON', 'INJ')
+  const money = useMoney('ETH', 'MON', 'INJ', 'USDT')
   const names = networks.map((n) => n.name).join(', ').replace(/, ([^,]*)$/, ' and $1')
   const [review, setReview] = useState<EvmPrepared | null>(null)
   const [busy, setBusy] = useState(false)
@@ -59,7 +59,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
     bridge.options().then(setOpts, () => setOpts(null))
   }, [])
   const net = networks.find((n) => n.id === netId)!
-  const symbol = asset === 'native' ? net.native : 'USDC'
+  const symbol = asset === 'native' ? net.native : asset
   const balance = home.data?.networks.find((n) => n.id === netId)?.balances?.[symbol]
   const canBridge = asset === 'USDC' && !!opts?.evmOrigins?.some((o) => o.chain === netId && o.assets.includes('USDC'))
   const canStellar = asset === 'USDC' && !!net.toStellar
@@ -87,7 +87,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const held = (id: string, sym: string) => Number(home.data?.networks.find((n) => n.id === id)?.balances?.[sym] ?? 0)
   useEffect(() => {
     if (picked || !home.data) return
-    const sym = asset === 'native' ? null : 'USDC'
+    const sym = asset === 'native' ? null : asset
     if (!sym) return
     const best = [...networks].sort((a, b) => held(b.id, sym) - held(a.id, sym))[0]
     if (best && held(best.id, sym) > held(netId, sym)) setNetId(best.id)
@@ -98,8 +98,8 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   // Once an amount is typed, move to a network that can pay all of it (unless the person chose one themselves).
   const [autoNote, setAutoNote] = useState('')
   useEffect(() => {
-    if (picked || !home.data || asset !== 'USDC' || !(want > 0) || held(netId, 'USDC') >= want) return
-    const fits = networks.filter((n) => held(n.id, 'USDC') >= want).sort((a, b) => held(b.id, 'USDC') - held(a.id, 'USDC'))[0]
+    if (picked || !home.data || asset === 'native' || !(want > 0) || held(netId, asset) >= want) return
+    const fits = networks.filter((n) => held(n.id, asset) >= want).sort((a, b) => held(b.id, asset) - held(a.id, asset))[0]
     if (fits) {
       setNetId(fits.id)
       setAutoNote(`Paying from ${fits.name}, where you have enough.`)
@@ -112,7 +112,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
   const keepsFee = balance !== undefined && want > most && want <= have
   // Where else the same coin is, so a shortfall says what to do instead of just failing.
   const total = networks.reduce((n, x) => n + held(x.id, symbol), 0)
-  const splitAcross = asset === 'USDC' && want > 0 && total >= want && !networks.some((n) => held(n.id, symbol) >= want)
+  const splitAcross = asset !== 'native' && want > 0 && total >= want && !networks.some((n) => held(n.id, symbol) >= want)
   const elsewhere = networks.filter((n) => n.id !== netId && held(n.id, symbol) > 0).map((n) => `${held(n.id, symbol)} ${symbol} on ${n.name}`)
   // Anything edited makes the review stale.
   const edit = <T,>(set: (v: T) => void) => (v: T) => (set(v), setReview(null), setQuote(null))
@@ -179,7 +179,7 @@ function Send({ networks }: { networks: EvmNetwork[] }) {
               edit(setNetId)(n)
               edit(setAsset)(a)
             }}
-            coins={networks.flatMap((n) => (['USDC', 'native'] as const).map((a) => ({ key: `${n.id}:${a}`, symbol: a === 'native' ? n.native : 'USDC', network: n.name, balance: home.data?.networks.find((x) => x.id === n.id)?.balances?.[a === 'native' ? n.native : 'USDC'] })))}
+            coins={networks.flatMap((n) => evmCoins(n).map((c) => ({ key: `${n.id}:${c.asset}`, symbol: c.symbol, network: n.name, balance: home.data?.networks.find((x) => x.id === n.id)?.balances?.[c.symbol] })))}
           />
           <AmountPad asset={symbol} value={amount} onChange={edit(setAmount)} have={balance === undefined ? null : have} most={maxSpend(String(have), symbol, netId)} />
           {keepsFee && <p className="text-xs text-warn">Keep a little {symbol} for the network fee: send at most {money(most, symbol)}.</p>}

@@ -51,7 +51,7 @@ async function read(ctx: Ctx, chain: string, network: string, address: string): 
   const evm = chain === 'evm' ? evmNet(ctx, network) : null
   if (evm) {
     const b = await balancesOn(evm, address as Address)
-    return [{ asset: evm.native.symbol, amount: formatUnits(b.native, 18) }, { asset: 'USDC', amount: formatUnits(b.usdc, 6) }]
+    return [{ asset: evm.native.symbol, amount: formatUnits(b.native, 18) }, { asset: 'USDC', amount: formatUnits(b.usdc, 6) }, ...(evm.usdt ? [{ asset: 'USDT', amount: formatUnits(b.usdt, 6) }] : [])]
   }
   const raw = await adapter(ctx, chain, network)!.balances!(address)
   // Starknet answers in base units; the other adapters already answer in whole coins.

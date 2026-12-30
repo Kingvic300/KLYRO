@@ -834,6 +834,8 @@ export interface ReceiveSource {
   chainName: string
   symbol: string
   decimals: number
+  /** The token's contract. */
+  token?: string
 }
 export type ReceiveStatus = 'awaiting_deposit' | 'deposited' | 'processing' | 'incomplete' | 'received' | 'credited' | 'refunded' | 'failed' | 'expired' | 'requires_attention'
 export interface ReceiveOrder {
@@ -1410,19 +1412,30 @@ async function checkStarknet(p: Prepared, request = p.request) {
   }
 }
 
-export type EvmAsset = 'native' | 'USDC'
+export type EvmAsset = 'native' | 'USDC' | 'USDT'
 export interface EvmNetwork {
   id: string
   name: string
   chainId: number
   native: string
   usdc: string
+  /** Tether's contract. Not sent where it isn't there, or by a server from before USDT. */
+  usdt?: string
   explorer: string
   /** USDC can be sent from this network to your own Stellar account through Circle (no bridge fee). */
   toStellar?: boolean
   /** USDC there can be swapped to the network's own coin, in this wallet. */
   toNative?: boolean
 }
+/** The coins a wallet holds on this network, by what the server and the screen call them. */
+export const evmCoins = (n: Pick<EvmNetwork, 'native' | 'usdt'>): { asset: EvmAsset; symbol: string }[] => [{ asset: 'USDC', symbol: 'USDC' }, ...(n.usdt ? [{ asset: 'USDT' as const, symbol: 'USDT' }] : []), { asset: 'native', symbol: n.native }]
+export const evmAssetOf = (n: Pick<EvmNetwork, 'native' | 'usdt'>, symbol: string): EvmAsset => {
+  const hit = evmCoins(n).find((c) => c.symbol === symbol)
+  if (!hit) throw new StellarError(`${symbol} can't be sent from this network.`, 'unsupported', 400)
+  return hit.asset
+}
+/** The bridge takes this very token. Optimism has two called USDT, and one sent for the other is lost. */
+export const sameToken = (s: ReceiveSource, n: Pick<EvmNetwork, 'usdt'>) => s.symbol !== 'USDT' || (!!n.usdt && s.token?.toLowerCase() === n.usdt.toLowerCase())
 export interface EvmPrepared {
   id: string | null
   challenge: string | null
@@ -1455,7 +1468,8 @@ export interface EvmLinkInfo {
   usdc: string
   /** The wallet that made it. */
   owner: string
-  asset: EvmAsset
+  /** Links carry USDC or the network's coin. */
+  asset: Exclude<EvmAsset, 'USDT'>
   symbol: string
   amount: string
   note: string | null
@@ -1465,7 +1479,7 @@ export type EvmLinkItem = EvmLinkInfo & { key: string; at: string }
 
 export const evmLinks = {
   mine: (wallet: string) => call<{ items: EvmLinkItem[] }>('GET', `/v1/stellar/accounts/${wallet}/evm/links`, undefined, true),
-  prepare: (wallet: string, body: { publicKey: string; network: string; key: string; asset: EvmAsset; amount: string; note?: string }) => call<EvmPrepared>('POST', `/v1/stellar/accounts/${wallet}/evm/links`, body, true),
+  prepare: (wallet: string, body: { publicKey: string; network: string; key: string; asset: EvmLinkInfo['asset']; amount: string; note?: string }) => call<EvmPrepared>('POST', `/v1/stellar/accounts/${wallet}/evm/links`, body, true),
   cancel: (wallet: string, key: string, publicKey: string) => call<EvmPrepared>('POST', `/v1/stellar/accounts/${wallet}/evm/links/${key}/cancel`, { publicKey }, true),
   get: (key: string) => call<EvmLinkInfo & { from: string | null }>('GET', `/v1/evm/links/${key}`),
   claimPrepare: (key: string, to: string) => call<{ id: string; op: Record<string, string>; challenge: string }>('POST', `/v1/evm/links/${key}/claim`, { to }),
@@ -2144,7 +2158,7 @@ export const CHAINS: Record<ChainId, { name: string; why: string }> = {
   starknet: { name: 'Starknet', why: 'Native account abstraction and the Cairo ecosystem.' },
   sui: { name: 'Sui', why: 'Object-based assets, games and Move apps.' },
   bitcoin: { name: 'Bitcoin', why: 'BTC balance, buy and send. The key is made on your phone from your fingerprint or face; Klyro holds no Bitcoin keys.' },
-  bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC (bridged by Binance, not issued by Circle).' },
+  bnb: { name: 'BNB Chain', why: 'Watch only: BNB and Binance-Peg USDC and USDT (bridged by Binance, not issued by Circle or Tether).' },
   tron: { name: 'Tron', why: 'Watch only: TRX and USDT, the stablecoin most used on Tron.' },
   arbitrum: { name: 'Arbitrum', why: 'Watch only: ETH and native USDC on Arbitrum One.' },
   monad: { name: 'Monad', why: 'MON and native USDC on Monad, on the same 0x address as Ethereum and Base.' },

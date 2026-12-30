@@ -1,5 +1,5 @@
 /** Left behind by "Max", so there is still something for fees and the payment isn't refused for being a hair short. */
-const KEEP: Record<string, number> = { XLM: 0.2, USDC: 0.05, SUI: 0.05, ETH: 0.0005 }
+const KEEP: Record<string, number> = { XLM: 0.2, USDC: 0.05, USDT: 0.05, SUI: 0.05, ETH: 0.0005 }
 
 /**
  * Networks whose fee is bigger than that: Starknet's is a few cents in USDC, and Ethereum's gas can be a few dollars.
@@ -7,11 +7,11 @@ const KEEP: Record<string, number> = { XLM: 0.2, USDC: 0.05, SUI: 0.05, ETH: 0.0
  */
 const KEEP_ON: Record<string, Record<string, number>> = {
   starknet: { USDC: 0.25, ETH: 0.0002, STRK: 1 },
-  ethereum: { USDC: 3, ETH: 0.002 },
-  base: { USDC: 0.25, ETH: 0.0002 },
-  arbitrum: { USDC: 0.25, ETH: 0.0002 },
-  optimism: { USDC: 0.25, ETH: 0.0002 },
-  monad: { USDC: 0.25, MON: 2 },
+  ethereum: { USDC: 3, USDT: 3, ETH: 0.002 },
+  base: { USDC: 0.25, USDT: 0.25, ETH: 0.0002 },
+  arbitrum: { USDC: 0.25, USDT: 0.25, ETH: 0.0002 },
+  optimism: { USDC: 0.25, USDT: 0.25, ETH: 0.0002 },
+  monad: { USDC: 0.25, USDT: 0.25, MON: 2 },
   injective: { USDC: 0.05, INJ: 0.01 },
 }
 

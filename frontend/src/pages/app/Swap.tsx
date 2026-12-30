@@ -14,7 +14,7 @@ import { BtcSwap } from '../../components/BtcSwap'
 import { InjSwap } from '../../components/InjSwap'
 import { injectiveAddress } from '../../lib/injective'
 import { CIRCLE_SWAP_FROM, CircleSwap, OneTapSwap, openCircleSwap } from '../../components/CircleSwap'
-import { COINGECKO, bridge, btc, crossChain, evmWallet, market, myAddress, receiveCrypto, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
+import { COINGECKO, bridge, btc, crossChain, evmCoins, evmWallet, market, myAddress, receiveCrypto, sameToken, starknetSwap, stellarSwap, sui, type BridgeDestination, type BridgeOrder } from '../../lib/stellar'
 import { BridgedOut } from '../../components/SwapSteps'
 import { bridgeWait } from '../../lib/wait'
 import { HeldSwap, type HeldCoin } from '../../components/HeldSwap'
@@ -116,8 +116,8 @@ function useHeldCoins(): HeldCoin[] {
         const out: HeldCoin[] = []
         for (const n of cfg.networks) {
           const bal = home.networks.find((x) => x.id === n.id)?.balances ?? {}
-          for (const [asset, symbol] of [['native', n.native], ['USDC', 'USDC']] as const) {
-            const source = opts.sources.find((x) => x.chain === ONECLICK_CHAIN[n.id] && x.symbol === symbol)
+          for (const { asset, symbol } of evmCoins(n)) {
+            const source = opts.sources.find((x) => x.chain === ONECLICK_CHAIN[n.id] && x.symbol === symbol && sameToken(x, n))
             if (source && Number(bal[symbol] ?? 0) > 0) out.push({ network: n, asset, symbol, balance: bal[symbol]!, source, from: home.address })
           }
         }

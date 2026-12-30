@@ -5,6 +5,7 @@
  * cannot send on these networks. Every source was checked live before it was added.
  */
 import type { Address } from 'viem'
+import { EVM_USDT } from '@klyro/sdk/verify/evm'
 import { balancesOn, evmNet } from './evm-wallet'
 import { createHash } from 'node:crypto'
 import type { Ctx } from '../configuration/context'
@@ -95,6 +96,15 @@ export const EVM: Record<EvmChain, { name: string; rpc: string; native: { symbol
   monad: { name: 'Monad', rpc: 'https://rpc.monad.xyz', native: { symbol: 'MON', gecko: 'monad' }, usdc: { address: '0x754704bc059f8c67012fed69bc8a327a5aafb603', decimals: 6, symbol: 'USDC' } },
   avalanche: { name: 'Avalanche C-Chain', rpc: 'https://avalanche-c-chain-rpc.publicnode.com', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, usdc: { address: '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e', decimals: 6, symbol: 'USDC' } },
 }
+/** Tether on the same networks. BNB Chain's has 18 decimals, like its USDC. */
+const USDT: Record<EvmChain, { address: string; decimals: number }> = {
+  bnb: { address: '0x55d398326f99059ff775485246999027b3197955', decimals: 18 },
+  arbitrum: { address: EVM_USDT[42161]!, decimals: 6 },
+  polygon: { address: EVM_USDT[137]!, decimals: 6 },
+  optimism: { address: EVM_USDT[10]!, decimals: 6 },
+  monad: { address: EVM_USDT[143]!, decimals: 6 },
+  avalanche: { address: EVM_USDT[43114]!, decimals: 6 },
+}
 const TRON_RPC = 'https://tron-evm-rpc.publicnode.com'
 const TRON_USDT = '0xa614f803b6fd780986a42c78ec9c7f77e6ded13c' // TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
 const MEMPOOL = 'https://mempool.space/api'
@@ -121,10 +131,12 @@ const evmFreshMs = (chain: EvmChain | 'ethereum' | 'base' | 'injective') => (['b
 function evmBalances(ctx: Ctx, chain: EvmChain, address: string): Promise<Holding[]> {
   const c = EVM[chain]
   return sharedEvmRead(chain, address, async () => {
-    const [native, usdc] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest'], 4_000), rpc(ctx, c.rpc, 'eth_call', [{ to: c.usdc.address, data: balanceOf(address) }, 'latest'], 4_000)])
+    const token = (to: string) => rpc(ctx, c.rpc, 'eth_call', [{ to, data: balanceOf(address) }, 'latest'], 4_000)
+    const [native, usdc, usdt] = await Promise.all([rpc(ctx, c.rpc, 'eth_getBalance', [address, 'latest'], 4_000), token(c.usdc.address), token(USDT[chain].address)])
     return [
       { symbol: c.native.symbol, amount: units(big(native), 18), coingeckoId: c.native.gecko },
       { symbol: c.usdc.symbol, amount: units(big(usdc), c.usdc.decimals), coingeckoId: 'usd-coin' },
+      { symbol: chain === 'bnb' ? 'USDT (Binance-Peg)' : 'USDT', amount: units(big(usdt), USDT[chain].decimals), coingeckoId: 'tether' },
     ]
   })
 }

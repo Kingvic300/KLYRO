@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
 import { maxSpend } from '../lib/max'
-import { evmWallet, myAddress, receiveCrypto, short, type EvmNetwork, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
+import { evmCoins, evmWallet, myAddress, sameToken, receiveCrypto, short, type EvmAsset, type EvmNetwork, type ReceiveOrder, type ReceiveSource } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { bridgeWait } from '../lib/wait'
 import { EvmPay } from './EvmPay'
@@ -31,6 +31,8 @@ export interface FarCoin {
   from: string
   /** Missing on Sui. */
   network?: EvmNetwork
+  /** What the wallet there calls it. Missing on Sui. */
+  asset?: EvmAsset
 }
 
 export const BRIDGE_CHAIN: Record<string, string> = { ethereum: 'eth', base: 'base', monad: 'monad', arbitrum: 'arb', optimism: 'op' }
@@ -47,11 +49,11 @@ export function useFarCoins() {
   }, [])
   const coins: FarCoin[] = []
   const add = (chain: string, symbol: string, balance: string | undefined, rest: Omit<FarCoin, 'key' | 'symbol' | 'balance' | 'source'>) => {
-    const source = sources.find((s) => s.chain === chain && s.symbol === symbol)
+    const source = sources.find((s) => s.chain === chain && s.symbol === symbol && (!rest.network || sameToken(s, rest.network)))
     if (source && Number(balance ?? 0) > 0) coins.push({ key: `${chain}-${symbol}`, symbol, balance: balance!, source, ...rest })
   }
   for (const n of nets)
-    for (const symbol of ['USDC', n.native]) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n })
+    for (const { asset, symbol } of evmCoins(n)) add(BRIDGE_CHAIN[n.id] ?? '', symbol, evm.data?.networks.find((x) => x.id === n.id)?.balances?.[symbol], { chainName: n.name, where: n.id, from: evm.data?.address ?? '', network: n, asset })
   if (sui?.canSend && sui.address) for (const symbol of ['USDC', 'SUI']) add('sui', symbol, sui.balances[symbol], { chainName: 'Sui', where: 'sui', from: sui.address })
   // INJ goes by its own road (InjSwap), so it is not one of the bridge's coins.
   const injNet = nets.find((n) => n.id === 'injective')
@@ -122,7 +124,7 @@ export function PayFrom({ coin, to, name, blocked, onSent }: { coin: FarCoin; to
       <div className="space-y-3">
         {order.firstTime && <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-sm text-warn">First payment to {short(to)}. Check every character of the address.</p>}
         {coin.network ? (
-          <EvmPay {...props} network={coin.network} asset={coin.symbol === 'USDC' ? 'USDC' : 'native'} forWhom={what} onSent={() => onSent(o)} />
+          <EvmPay {...props} network={coin.network} asset={coin.asset!} forWhom={what} onSent={() => onSent(o)} />
         ) : (
           <>
             <p className="text-sm">{what}</p>

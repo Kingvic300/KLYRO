@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { Keypair } from '@stellar/stellar-sdk'
 import { encodeFunctionData, parseAbi, parseUnits, type Address, type Hex } from 'viem'
 import { entryPoint06Address, getUserOperationHash } from 'viem/account-abstraction'
-import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend, checkEvmSwapBurn, checkEvmKyberSwap, checkKyberSwap, KYBER_USDC, EVM_DEX, KYBER_NATIVE, KYBER_ROUTER, kyberSwapCalls, swapToUsdcCall } from '@klyro/sdk/verify/evm'
+import { CCTP_EVM, CCTP_STELLAR_DOMAIN, CCTP_STELLAR_FORWARDER, cctpBurnCalls, cctpContractBytes32, cctpForwarderHook, checkEvmBurn, checkEvmOwners, checkEvmSend, checkEvmSwapBurn, checkEvmKyberSwap, checkKyberSwap, KYBER_USDC, EVM_DEX, EVM_USDT, KYBER_NATIVE, KYBER_ROUTER, kyberSwapCalls, swapToUsdcCall } from '@klyro/sdk/verify/evm'
 import { addressOwner, ownerSync, transferCall, WALLET_ABI, type EvmNet } from '../../src/gateway/evm-wallet'
 
 const addr = (c: string) => `0x${c.repeat(40)}` as Address
@@ -42,6 +42,23 @@ describe('checkEvmSend', () => {
     expect(check([usdc(bob, '10'), usdc(fees, '5')])).toThrow(/fee/)
     expect(check([usdc(bob, '10'), usdc(fees, '30')], { fee: '30' })).toThrow(/too high/)
   })
+  it('takes USDT only from Tether’s own contract on that network, and never mixes it with USDC', () => {
+    const net = { usdc: n.usdc, usdt: EVM_USDT[8453], name: 'Base' } as EvmNet
+    const usdt = (to: Address, x: string) => transferCall(net, 'USDT', to, parseUnits(x, 6))
+    const pay = [usdt(bob, '10'), usdt(fees, '0.05')]
+    const as = { asset: 'USDT' as const }
+    expect(check(pay, as)).not.toThrow()
+    // Paid in one, said to be the other; a fee in the other; a token the server made up; a network without it.
+    expect(check(pay)).toThrow(/other than USDC/)
+    expect(check(good, as)).toThrow(/other than USDT/)
+    expect(check([pay[0]!, usdc(fees, '0.05')], as)).toThrow(/other than USDT/)
+    expect(check([usdt(bob, '10'), usdt(fees, '30')], { ...as, fee: '30' })).toThrow(/too high/)
+    expect(check([usdt(mallory, '10'), usdt(fees, '0.05')], as)).toThrow(/different/)
+    const fake = { ...net, usdt: mallory }
+    expect(check([transferCall(fake, 'USDT', bob, 10_000_000n), transferCall(fake, 'USDT', fees, 50_000n)], as)).toThrow(/other than USDT/)
+    expect(() => checkEvmSend({ ...asked, ...as, chainId: 1776, ...prepared(pay, undefined, 1776) })).toThrow(/other than USDT/)
+    expect(() => transferCall({ usdc: n.usdc, name: 'Injective' } as EvmNet, 'USDT', bob, 1n)).toThrow(/not on Injective/)
+  })
   it('refuses a stranger’s passkey, losing your own, a swapped hash or self-paid gas', () => {
     expect(check([...ownerSync(me, [owner('a')], [owner('a'), owner('c')], owner('a')), ...good])).toThrow(/not yours/)
     expect(check([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...good])).toThrow(/removes/)
@@ -68,6 +85,10 @@ describe('checkEvmOwners (the recovery code)', () => {
     expect(own([charge, usdc(mallory, '1')], { recovery: code })).toThrow(/more than change/)
     expect(own([charge], { sender: mallory })).toThrow(/different wallet/)
     expect(own([usdc(fees, '1')])).toThrow(/fee differs/)
+    const inUsdt = transferCall({ usdt: EVM_USDT[8453] } as EvmNet, 'USDT', fees, 50_000n)
+    expect(own([inUsdt], { feeAsset: 'USDT' })).not.toThrow()
+    expect(own([inUsdt])).toThrow(/not a USDC payment/)
+    expect(own([charge], { feeAsset: 'USDT' })).toThrow(/not a USDT payment/)
   })
   it('an ordinary send can neither add nor remove a code', () => {
     expect(check([...ownerSync(me, [owner('a')], [owner('a')], owner('a'), mallory), ...good])).toThrow(/not your recovery code/)

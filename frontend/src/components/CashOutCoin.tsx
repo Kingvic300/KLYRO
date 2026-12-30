@@ -118,7 +118,7 @@ export function CashOutCoin({ symbol, balance, far, btc, solana, bank, bankWhy, 
     const props = { to: open.to, amount, onCancel: cancel, onSent: () => onSent(open.id) }
     if (btc) return <BtcPay {...props} from={btc.address} forWhom={what} />
     if (solana) return <SolPay {...props} from={solana.address} asset={solana.asset} forWhom={what} />
-    if (far!.network) return <EvmPay {...props} network={far!.network} asset={symbol === 'USDC' ? 'USDC' : 'native'} forWhom={what} />
+    if (far!.network) return <EvmPay {...props} network={far!.network} asset={far!.asset!} forWhom={what} />
     return (
       <div className="space-y-3">
         <p className="text-sm">{what}</p>

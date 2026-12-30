@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { Ctx } from '../configuration/context'
 import { bad, unavailable } from '../exception/errors'
 import { logCall } from './coingecko-log'
+import { EVM_USDT } from '@klyro/sdk/verify/evm'
 import { EXTRA_CHAINS, EXTRA_FORMATS, allEvmBalances, extraBalances, extraPing, isExtra, type ExtraChain } from './chains'
 import { SuiGrpcClient } from '@mysten/sui/grpc'
 import { normalizeStructTag } from '@mysten/sui/utils'
@@ -124,13 +125,16 @@ export async function chainBalances(ctx: Ctx, chain: ChainId, address: string): 
     }
     case 'ethereum':
     case 'base': {
-      const [eth, usdc] = await Promise.all([
+      const token = (to: string) => jsonRpc(ctx, RPCS[chain], 'eth_call', [{ to, data: `0x70a08231${address.slice(2).toLowerCase().padStart(64, '0')}` }, 'latest']) as Promise<string>
+      const [eth, usdc, usdt] = await Promise.all([
         jsonRpc(ctx, RPCS[chain], 'eth_getBalance', [address, 'latest']) as Promise<string>,
-        jsonRpc(ctx, RPCS[chain], 'eth_call', [{ to: EVM_USDC[chain], data: `0x70a08231${address.slice(2).toLowerCase().padStart(64, '0')}` }, 'latest']) as Promise<string>,
+        token(EVM_USDC[chain]),
+        token(EVM_USDT[chain === 'base' ? 8453 : 1]!),
       ])
       return [
         { symbol: 'ETH', amount: units(BigInt(eth), 18), coingeckoId: 'ethereum' },
         { symbol: 'USDC', amount: units(BigInt(usdc === '0x' ? 0 : usdc), 6), coingeckoId: 'usd-coin' },
+        { symbol: 'USDT', amount: units(BigInt(usdt === '0x' ? 0 : usdt), 6), coingeckoId: 'tether' },
       ]
     }
     case 'starknet': {

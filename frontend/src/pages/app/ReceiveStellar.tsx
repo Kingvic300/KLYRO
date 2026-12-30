@@ -130,6 +130,7 @@ export function ChainReceive({ chain, address, also, assets, others }: { chain: 
               Withdrawing from an exchange? Choose <b className="font-medium text-fg">{chain}</b> as the network in its withdrawal form.
               {chain === 'Base' && ' Only native USDC is accepted here, not the older bridged USDbC.'}
             </p>
+            {chain === 'Base' && assets.includes('USDT') && <p>USDT on Base can be held and sent on Base only. To change it to USDC or naira, receive it on another network, such as Monad or Solana.</p>}
             <p>No memo needed: this address is yours alone. It shows in your balance with everything else.</p>
           </div>
         </div>

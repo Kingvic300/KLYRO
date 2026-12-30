@@ -33,6 +33,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { arbitrum, avalanche, base, baseSepolia, injective, mainnet as ethereum, monad, optimism, polygon, sepolia, type Chain } from 'viem/chains'
 import { KLYRO_PAYMASTER as paymasterArtifact } from './klyro-paymaster.artifact'
 import type { Ctx } from '../configuration/context'
+import { EVM_USDT } from '@klyro/sdk/verify/evm'
 import { CB_FACTORY, passkeyOwner, smartWalletAddress } from './evm'
 
 export type EvmNetId = 'ethereum' | 'base' | 'monad' | 'arbitrum' | 'optimism' | 'polygon' | 'avalanche' | 'injective' | 'sepolia' | 'base-sepolia'
@@ -42,6 +43,8 @@ export interface EvmNet {
   chain: Chain
   rpc: string
   usdc: Address
+  /** Tether, where it is there (6 decimals, like USDC). */
+  usdt?: Address
   native: { symbol: string; gecko: string }
   explorer: string
   /**
@@ -53,13 +56,13 @@ export interface EvmNet {
 
 const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
   mainnet: [
-    { id: 'ethereum', name: 'Ethereum', chain: ethereum, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io' },
-    { id: 'base', name: 'Base', chain: base, rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://basescan.org' },
-    { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://arbiscan.io' },
-    { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://optimistic.etherscan.io' },
-    { id: 'polygon', name: 'Polygon', chain: polygon, rpc: 'https://polygon-bor-rpc.publicnode.com', usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', native: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, explorer: 'https://polygonscan.com' },
-    { id: 'avalanche', name: 'Avalanche', chain: avalanche, rpc: 'https://avalanche-c-chain-rpc.publicnode.com', usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', native: { symbol: 'AVAX', gecko: 'avalanche-2' }, explorer: 'https://snowtrace.io' },
-    { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
+    { id: 'ethereum', name: 'Ethereum', chain: ethereum, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', usdt: EVM_USDT[ethereum.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io' },
+    { id: 'base', name: 'Base', chain: base, rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', usdt: EVM_USDT[base.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://basescan.org' },
+    { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', usdt: EVM_USDT[arbitrum.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://arbiscan.io' },
+    { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', usdt: EVM_USDT[optimism.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://optimistic.etherscan.io' },
+    { id: 'polygon', name: 'Polygon', chain: polygon, rpc: 'https://polygon-bor-rpc.publicnode.com', usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', usdt: EVM_USDT[polygon.id], native: { symbol: 'POL', gecko: 'polygon-ecosystem-token' }, explorer: 'https://polygonscan.com' },
+    { id: 'avalanche', name: 'Avalanche', chain: avalanche, rpc: 'https://avalanche-c-chain-rpc.publicnode.com', usdc: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', usdt: EVM_USDT[avalanche.id], native: { symbol: 'AVAX', gecko: 'avalanche-2' }, explorer: 'https://snowtrace.io' },
+    { id: 'monad', name: 'Monad', chain: monad, rpc: 'https://rpc.monad.xyz', usdc: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', usdt: EVM_USDT[monad.id], native: { symbol: 'MON', gecko: 'monad' }, explorer: 'https://monadscan.com' },
     // Rehearsed on 2026-12-27 (scripts/evm-wallet-check.ts injective): no P-256 precompile, and a USDC transfer there uses 205k gas. Coinbase
     // had not put its wallet there, so Klyro did, at the same addresses (scripts/evm-wallet-factory.ts, 2026-12-27).
     { id: 'injective', name: 'Injective', chain: injective, rpc: 'https://sentry.evm-rpc.injective.network', usdc: '0xa00C59fF5a080D2b954d0c75e46E22a0c371235a', native: { symbol: 'INJ', gecko: 'injective-protocol' }, explorer: 'https://blockscout.injective.network', gas: { verify: 600_000n, usdc: 400_000n } },
@@ -212,15 +215,26 @@ export interface Op06 {
 export const opOut = (op: Op06) => Object.fromEntries(Object.entries(op).map(([k, v]) => [k, typeof v === 'bigint' ? v.toString() : v])) as Record<keyof Op06, string>
 export const opIn = (o: Record<keyof Op06, string>): Op06 => ({ ...o, nonce: BigInt(o.nonce), callGasLimit: BigInt(o.callGasLimit), verificationGasLimit: BigInt(o.verificationGasLimit), preVerificationGas: BigInt(o.preVerificationGas), maxFeePerGas: BigInt(o.maxFeePerGas), maxPriorityFeePerGas: BigInt(o.maxPriorityFeePerGas) }) as Op06
 
-export type Asset = 'native' | 'USDC'
-export const transferCall = (n: EvmNet, asset: Asset, to: Address, amount: bigint) =>
-  asset === 'native' ? { to, value: amount, data: '0x' as Hex } : { to: n.usdc, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }) }
+export type Asset = 'native' | 'USDC' | 'USDT'
+/** What the asset is called on this network, and how many decimals it has. */
+export const symbolOn = (n: EvmNet, asset: Asset) => (asset === 'native' ? n.native.symbol : asset)
+export const decimalsOf = (asset: Asset) => (asset === 'native' ? 18 : 6)
+export const holds = (n: EvmNet, asset: Asset) => asset !== 'USDT' || !!n.usdt
+
+export function transferCall(n: EvmNet, asset: Asset, to: Address, amount: bigint) {
+  if (asset === 'native') return { to, value: amount, data: '0x' as Hex }
+  const token = asset === 'USDT' ? n.usdt : n.usdc
+  if (!token) throw new Error(`${asset} is not on ${n.name}`)
+  return { to: token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }) }
+}
 
 export async function balancesOn(n: EvmNet, address: Address) {
   const c = publicClient(n)
-  const [native, usdc] = await Promise.all([c.getBalance({ address }), c.readContract({ address: n.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [address] }).catch(() => 0n)])
-  return { native, usdc }
+  const token = (t?: Address) => (t ? c.readContract({ address: t, abi: ERC20_ABI, functionName: 'balanceOf', args: [address] }).catch(() => 0n) : 0n)
+  const [native, usdc, usdt] = await Promise.all([c.getBalance({ address }), token(n.usdc), token(n.usdt)])
+  return { native, usdc, usdt }
 }
+export const heldOf = (b: Awaited<ReturnType<typeof balancesOn>>, asset: Asset) => (asset === 'native' ? b.native : asset === 'USDT' ? b.usdt : b.usdc)
 
 /**
  * The gas an operation is expected to use (not its limits), for the fee: measured on Sepolia and Base

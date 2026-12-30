@@ -10,7 +10,7 @@ import { ids } from '../../lib/ids'
 import { useStarknetState } from '../../components/StarknetState'
 import { useSuiHome } from '../../components/SuiSend'
 import { PageHead, Panel, Segmented, SkeletonPanel } from '../../components/ui'
-import { btc, sol, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
+import { btc, sol, evmCoins, evmWallet, myAddress, receiveCrypto, type EvmNetwork, type ReceiveSource } from '../../lib/stellar'
 import { ReceiveFlow } from './CrossChain'
 import { SolanaCard } from '../../components/SolanaCard'
 import { BitcoinCard } from './Bitcoin'
@@ -134,11 +134,12 @@ function FromWallet() {
     ...['USDC', 'XLM'].map((symbol) => ({ id: 'stellar', symbol, network: 'Stellar', direct: true })),
     ...(sn ? ['USDC', 'STRK', 'ETH'].map((symbol) => ({ id: 'starknet', symbol, network: 'Starknet', direct: true })) : []),
     ...(suiAddress ? ['USDC', 'SUI'].map((symbol) => ({ id: 'sui', symbol, network: 'Sui', direct: true })) : []),
-    ...(evm ? evm.networks.flatMap((n) => [{ id: `evm:${n.id}:native`, symbol: n.native, network: n.name, direct: true }, { id: `evm:${n.id}:usdc`, symbol: 'USDC', network: n.name, direct: true }]) : []),
+    ...(evm ? evm.networks.flatMap((n) => evmCoins(n).map((c) => ({ id: `evm:${n.id}:${c.asset.toLowerCase()}`, symbol: c.symbol, network: n.name, direct: true }))) : []),
     { id: 'gno', symbol: 'GNOT', network: 'Gno', direct: true },
     ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
     ...(solana.on ? ['SOL', 'USDC', 'USDT'].map((symbol) => ({ id: 'sol', symbol, network: 'Solana', direct: true })) : []),
-  ]
+    // Picking a coin opens its first network. USDT on Base can't be swapped or cashed out, so it comes last.
+  ].sort((a, b) => Number(a.id === 'evm:base:usdt') - Number(b.id === 'evm:base:usdt'))
   const routes = [
     ...own,
     // A coin the wallet takes directly on a network is not also offered as a convert-to-USDC route there. USDT on Solana is
@@ -157,7 +158,7 @@ function FromWallet() {
       <MyAddresses
         list={[
           ...(me ? [{ network: 'Stellar', address: me, takes: 'USDC and XLM' }] : []),
-          ...(evm ? evm.networks.map((n) => ({ network: n.name, address: n.id === 'injective' ? injFromEvm(evm.address) : evm.address, takes: `USDC and ${n.native}` })) : []),
+          ...(evm ? evm.networks.map((n) => ({ network: n.name, address: n.id === 'injective' ? injFromEvm(evm.address) : evm.address, takes: n.usdt ? `USDC, USDT, ${n.native}` : `USDC and ${n.native}` })) : []),
           ...(suiAddress ? [{ network: 'Sui', address: suiAddress, takes: 'USDC and SUI' }] : []),
           ...(sn ? [{ network: 'Starknet', address: sn.address, takes: 'USDC, STRK and ETH' }] : []),
           ...(btcAddress ? [{ network: 'Bitcoin', address: btcAddress, takes: 'BTC' }] : []),
@@ -171,7 +172,7 @@ function FromWallet() {
       ) : chosen.id === 'starknet' && sn ? (
         <StarknetReceive address={sn.address} />
       ) : chosen.id.startsWith('evm:') && evm ? (
-        <ChainReceive chain={chosen.network} address={chosen.network === 'Injective' ? injFromEvm(evm.address) : evm.address} also={chosen.network === 'Injective' ? evm.address : undefined} assets={[evm.networks.find((n) => n.name === chosen.network)?.native ?? chosen.symbol, 'USDC']} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
+        <ChainReceive chain={chosen.network} address={chosen.network === 'Injective' ? injFromEvm(evm.address) : evm.address} also={chosen.network === 'Injective' ? evm.address : undefined} assets={evmCoins(evm.networks.find((n) => n.name === chosen.network)!).map((c) => c.symbol).reverse()} others={evm.networks.filter((n) => n.name !== chosen.network).map((n) => n.name).join(', ')} />
       ) : chosen.id === 'btc' && btcOn ? (
         <BitcoinCard />
       ) : chosen.id === 'sol' && solana.on ? (

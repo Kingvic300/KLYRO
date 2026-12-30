@@ -82,6 +82,7 @@ export async function blockersFor(ctx: Ctx, address: string) {
         const usdc = formatUnits(b.usdc, 6)
         if (Number(nat) > DUST) found.push(`${nat} ${e.native.symbol} on ${e.name}`)
         if (Number(usdc) > DUST) found.push(`${usdc} USDC on ${e.name}`)
+        if (b.usdt > 0n && Number(formatUnits(b.usdt, 6)) > DUST) found.push(`${formatUnits(b.usdt, 6)} USDT on ${e.name}`)
       } catch {
         unread.push(e.name)
       }
