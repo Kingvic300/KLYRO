@@ -8,6 +8,7 @@ import { legacyFlags } from './legacy/legacy'
 import { cashoutOff } from './stellar/cashout'
 import { paymasterBalance } from './sponsor/sponsor'
 import { stellarNet } from './stellar/net'
+import { providerStatus } from './provider-status'
 
 interface NetReady {
   rpc: boolean
@@ -72,6 +73,11 @@ export class HealthService {
       networks: Object.fromEntries(Object.entries(nets).map(([k, v]) => [k, { relay: v.relay, program: v.program }])),
       stellar: stellarNet(ctx) ? { network: stellarNet(ctx)!.name, enabled: d.db && d.redis } : null,
     }
+  }
+
+  /** The services Klyro depends on, for the public status page. */
+  status() {
+    return providerStatus(this.ctx)
   }
 
   /** 200 when the database and Redis answer, else 503. */

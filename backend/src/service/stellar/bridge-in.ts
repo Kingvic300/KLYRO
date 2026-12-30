@@ -27,6 +27,7 @@ import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { fromUnits } from './actions'
 import { CHAINS, bridgeOff, catalog, oc } from './bridge'
+import { bridgeRoutes, bridgeRoutesTick, minUsdIn } from './bridge-routes'
 import { paymasterTransfer } from './core'
 import { event } from './events'
 import { tellLanded } from './push'
@@ -53,16 +54,27 @@ export interface Source {
   chainName: string
   symbol: string
   decimals: number
+  /** The bridge's minimum right now, in dollars, when it is more than a few. */
+  minUsd?: number
 }
 
-/** Everything that can be received, as 1Click lists it now. network coins only from their own chains, never a wrapped copy. */
-export async function sources(ctx: Ctx): Promise<Source[]> {
+/** Every coin 1Click lists that Klyro takes. network coins only from their own chains, never a wrapped copy. */
+async function listed(ctx: Ctx): Promise<Source[]> {
   const list = await catalog(ctx).then((c) => c.all)
   return list
     .filter((t) => t.blockchain in CHAINS && SOURCES.has(t.symbol) && (!HOME[t.symbol] || HOME[t.symbol].includes(t.blockchain)))
     .map((t) => ({ assetId: t.assetId, chain: t.blockchain, chainName: CHAINS[t.blockchain].name, symbol: t.symbol, decimals: t.decimals }))
     .sort((a, b) => (a.symbol === 'BTC' ? -1 : b.symbol === 'BTC' ? 1 : 0) || a.symbol.localeCompare(b.symbol) || a.chainName.localeCompare(b.chainName))
 }
+
+/** Everything that can be received now: what 1Click lists, without the coins it has no route for. */
+export async function sources(ctx: Ctx): Promise<Source[]> {
+  const [list, routes] = await Promise.all([listed(ctx), bridgeRoutes(ctx)])
+  return list.filter((s) => !routes.in[s.assetId]?.off).map((s) => (routes.in[s.assetId]?.minUsd ? { ...s, minUsd: routes.in[s.assetId].minUsd } : s))
+}
+
+/** Checks which coins the bridge takes, both ways. It asks about all of them, so a hidden one comes back by itself. */
+export const routesTick = async (ctx: Ctx) => (bridgeOff(ctx) ? undefined : bridgeRoutesTick(ctx, { in: await listed(ctx) }))
 
 /** Decimal string → integer units, exactly (no floats). */
 function toBase(amount: string, decimals: number) {
@@ -169,28 +181,36 @@ export async function priceIn(ctx: Ctx, address: string, i: { sourceAsset: strin
   })
   // 1Click names its minimum in the coin's smallest units ("try at least 8300").
   const minimum = (e: unknown) => (e instanceof ApiError ? /at least (\d+)/i.exec(e.message)?.[1] : undefined)
+  const priceOf = async () => (await catalog(ctx)).all.find((t) => t.assetId === src.assetId)?.price
+  /** `usd` dollars of the coin, a little over so a price move doesn't put it under. */
+  const worth = (usd: number, price: number) => toBase(((usd * 1.02) / price).toFixed(Math.min(src.decimals, 8)), src.decimals)
   let units: bigint
   let q: Awaited<ReturnType<typeof ask>>
   if (flexible) {
     // Quote for about $5 of the coin; if that is under the bridge's minimum, quote the minimum. Any deposit above it is taken.
-    const price = (await catalog(ctx)).all.find((t) => t.assetId === src.assetId)?.price
-    units = price ? toBase((5 / price).toFixed(Math.min(src.decimals, 8)), src.decimals) : 0n
+    const price = await priceOf()
+    units = !price ? 0n : src.minUsd ? worth(src.minUsd, price) : toBase((5 / price).toFixed(Math.min(src.decimals, 8)), src.decimals)
     if (units <= 0n) units = 1n
     try {
       q = await ask(units)
     } catch (e) {
       const m = minimum(e)
-      if (!m) throw e
-      units = BigInt(m)
+      const usd = minUsdIn(e)
+      if (m) units = BigInt(m)
+      else if (usd && price) units = worth(usd, price)
+      else throw e
       q = await ask(units)
     }
   } else {
     units = toBase(i.amount!, src.decimals)
     if (units <= 0n) throw bad('Enter an amount above zero.')
-    q = await ask(units).catch((e: unknown) => {
+    q = await ask(units).catch(async (e: unknown) => {
       // Say the minimum in the coin.
       const m = minimum(e)
       if (m) throw bad(`That is below the bridge's minimum. Send at least ${fmt(m, src.decimals)} ${src.symbol}.`)
+      const usd = minUsdIn(e)
+      const price = usd ? await priceOf() : undefined
+      if (usd) throw bad(`${src.symbol} on ${src.chainName} has a $${usd} minimum right now.${price ? ` Send at least ${Number(((usd * 1.02) / price).toPrecision(4))} ${src.symbol}.` : ''}`)
       throw e
     })
   }

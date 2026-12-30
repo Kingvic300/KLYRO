@@ -3,6 +3,7 @@
  * network and gets the right address and code. On a network the ID takes it is the owner's own address; other coins get
  * a one-time address that turns them into USDC for the owner.
  */
+import { ServiceNotice } from '../components/ServiceNotice'
 import { Approx } from '../components/Money'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -246,10 +247,12 @@ function Convert({ page, source }: { page: PayPage; source: ReceiveSource }) {
           void start()
         }}
       >
+        <ServiceNotice needs={['swaps']} />
         <p className="text-sm text-dim">
           {page.id} gets USDC. You send {source.symbol} on {source.chainName} to a one-time address, and it is converted on the way.
         </p>
         <Field label="Amount (optional)" inputMode="decimal" placeholder="Any amount" value={amount} suffix={source.symbol} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} hint={<Approx amount={amount} symbol={source.symbol} />} />
+        {source.minUsd && <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-sm text-warn">Send at least ${source.minUsd} of {source.symbol}. {source.chainName} has this minimum for now, and less can't be converted.</p>}
         <Field label={`Your ${source.chainName} address, for refunds`} placeholder="Your address there" value={refund} onChange={(e) => setRefund(cleanAddress(e.target.value))} hint="If the conversion fails, your coins go back here. Use your own wallet, not an exchange address." />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
         <Button type="submit" variant="primary" className="h-12 w-full" disabled={busy || refund.trim().length < 20}>

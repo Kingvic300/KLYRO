@@ -1,4 +1,5 @@
 /** Cashing out to a Nigerian bank account: USDC in the Klyro balance, or any coin the wallet holds, which Klyro turns into naira. */
+import { ServiceNotice } from '../../components/ServiceNotice'
 import { Busy } from '../../components/Spin'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -186,6 +187,7 @@ export function CashOutFlow({
   if (following) return <CashOutProgress id={following} onDone={() => (setFollowing(null), setPick(''), reload(), nairaChanged())} />
   return (
     <div className="space-y-4">
+      <ServiceNotice needs={['stellar', 'naira']} />
       <Panel label="Send to a bank account" aside={<Banknote className="size-3.5 text-dim" />}>
         <div className="space-y-3 p-5">
           {others && <FromChips value={coin?.key ?? ''} onChange={setPick} coins={[{ key: '', symbol: 'USDC', network: 'Stellar', title: 'Klyro balance', detail: `${usdc(usdcHeld ?? 0)} USDC` }, ...coins]} />}

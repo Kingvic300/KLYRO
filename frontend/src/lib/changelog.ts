@@ -26,6 +26,13 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-30',
+    items: [
+      app('changed', 'Only coins that work right now', 'Klyro checks every few minutes which coins can be swapped, and leaves out any that can\'t until they can again. When a network asks for a minimum, such as $100 on Tron, you see it before you send.'),
+      app('added', 'A status page', 'See at klyro.usestakesync.xyz/status whether naira payments, coin swaps, USDC transfers and Stellar are working. If one is not, Klyro also says so on the screens that need it, before you start.'),
+    ],
+  },
+  {
     date: '2026-12-28',
     items: [
       app('added', 'Cash out any coin', 'Cash out now pays your bank from XLM, Bitcoin, or coins on Base, Monad, Ethereum and Sui, as well as from USDC. Pick the coin and the amount: Klyro turns it into naira for you. You see about how much the bank gets, and the least, before you approve.', { line: 'Cash out any coin to your bank', to: '/app/cash-out' }),

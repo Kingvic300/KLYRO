@@ -826,6 +826,8 @@ export interface CrossChainTransfer {
   updatedAt: string
 }
 export interface ReceiveSource {
+  /** The bridge's minimum right now, in dollars, when it is more than a few. */
+  minUsd?: number
   assetId: string
   chain: string
   chainName: string

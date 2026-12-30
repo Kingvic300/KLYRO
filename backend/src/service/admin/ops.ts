@@ -2,6 +2,7 @@
 import { shown } from '../../gateway/market'
 import type { Ctx } from '../../configuration/context'
 import { networkReadiness } from '../health.service'
+import { providerStatus } from '../provider-status'
 import { adapters } from '../../chains/adapters'
 import { CHAIN_IDS } from '../../gateway/market'
 import { evmNets, publicClient } from '../../gateway/evm-wallet'
@@ -132,6 +133,9 @@ async function checkHealth(ctx: Ctx) {
     errors('Cash-outs', from('cashout_orders', `error is not null and status not in ('success', 'refunded', 'expired')`, 'error')),
     errors('Webhook delivery', from('webhook_deliveries', `status = 'dead'`, 'last_error')),
   ])
+  // The public status page's own checks, so staff see what people are told.
+  for (const s of (await providerStatus(ctx).catch(() => ({ services: [] }))).services)
+    if (s.id !== 'stellar') checks.push({ name: s.name, state: s.state === 'ok' ? 'operational' : s.state === 'down' ? 'down' : 'degraded', detail: s.state === 'ok' ? 'Answering' : s.state === 'down' ? `Not answering since ${s.since}` : 'Not checked in the last 5 minutes' })
   const solana = await networkReadiness(ctx).catch(() => ({}))
   for (const [name, s] of Object.entries(solana)) checks.push({ name: `Solana ${name}`, state: !s.rpc ? 'down' : s.relay ? 'operational' : 'degraded', detail: !s.rpc ? 'RPC unreachable' : s.relay ? 'Relay ready' : 'Relay not ready: check program and paymaster balance' })
   return { checkedAt: new Date().toISOString(), checks }

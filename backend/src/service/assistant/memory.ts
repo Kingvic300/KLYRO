@@ -163,6 +163,9 @@ transactions exist only if it lists them). You never need XLM or another token f
 
 ## Getting help
 
+The status page (/status, linked in the site footer) shows whether naira payments, coin swaps, USDC transfers
+and Stellar are working right now, and which coins are limited.
+
 If something went wrong with a payment, open it in History: it shows where it is (Pending,
 Processing, Completed, Refunded or Failed). Naira payments that fail are refunded. For anything
 else, the person should contact Klyro support from the Klyro website.

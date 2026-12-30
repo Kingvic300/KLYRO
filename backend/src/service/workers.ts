@@ -28,7 +28,8 @@ import { burnTick } from './cctp/evm-burn'
 import { injectiveInTick } from './cctp/injective-in'
 import { gnoBridgeTick } from './gno-bridge.service'
 import { gnoDeskTick } from './gno-desk.service'
-import { bridgeInTick } from './stellar/bridge-in'
+import { providerStatusTick } from './provider-status'
+import { bridgeInTick, routesTick } from './stellar/bridge-in'
 import { swapsTick } from './connect/swaps'
 import { digestTick } from './admin/digest'
 import { stuckTick } from './admin/stuck'
@@ -98,6 +99,10 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   loop('cctp-burns', 5_000, () => burnTick(ctx))
   loop('injective-in', 10_000, () => injectiveInTick(ctx))
   loop('bridge-in', 10_000, () => bridgeInTick(ctx))
+  // Prices only: which coins the bridge takes now, and its minimums.
+  loop('bridge-routes', 900_000, () => routesTick(ctx))
+  // Which providers are answering, for the status page. Reads only.
+  loop('provider-status', 60_000, () => providerStatusTick(ctx))
   loop('app-swaps', 5_000, () => swapsTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))
   loop('gno-desk', 5_000, () => gnoDeskTick(ctx))

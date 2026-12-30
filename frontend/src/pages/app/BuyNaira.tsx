@@ -1,6 +1,7 @@
 /** Buying USDC or another token with a naira bank transfer, with the one-time identity check. */
 import { useEffect, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
+import { ServiceNotice } from '../../components/ServiceNotice'
 import { SuccessScreen } from '../../components/SuccessScreen'
 import { BadgeCheck, Check, Landmark, ShoppingCart } from 'lucide-react'
 import { useStellarState } from '../../components/StellarGate'
@@ -190,6 +191,7 @@ export function BuyFlow() {
   return (
     <>
     {celebrate}
+      <ServiceNotice needs={['stellar', 'naira']} />
       {!verified ? <Verify address={address} onDone={() => setVerified(true)} /> : tracking ? <Confirming order={tracking} token={isToken(tracking.id) ? buys[tracking.id] : undefined} onBack={() => (localStorage.setItem(SENT, JSON.stringify(sentIds().filter((x) => x !== tracking.id))), setSent(sentIds()))} /> : live ? <PayIn order={live} onSent={() => paid(live.id)} onCancel={() => (markCancelled(live.id), setCancelled(cancelledIds()))} /> : <Amount address={address} opts={opts} onOrder={refresh} onRetry={loadOpts} />}
     </>
   )

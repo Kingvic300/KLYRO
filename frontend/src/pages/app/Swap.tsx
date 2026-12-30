@@ -1,4 +1,5 @@
 /** Swapping between tokens in the wallet, or into a token on another chain. */
+import { ServiceNotice } from '../../components/ServiceNotice'
 import { Busy } from '../../components/Spin'
 import { Approx } from '../../components/Money'
 import { useBackToClose } from '../../lib/backToClose'
@@ -36,6 +37,7 @@ export default function Swap() {
   return (
     <>
       <PageHead title="Swap">Swap between the tokens in your wallet, or pick a token on another chain to move your money there.</PageHead>
+      <ServiceNotice needs={['stellar', 'swaps', 'circle']} />
       <StellarGate>
         <StellarSwap />
       </StellarGate>

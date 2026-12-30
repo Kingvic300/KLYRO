@@ -12,6 +12,7 @@ import { amount as amountField, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
 import { CHAINS, cleanAddress, bridgeOff, catalog, oc, openOut, publicOrder, refresh, refundTo } from './stellar/bridge'
 import { event } from './stellar/events'
+import { bridgeRoutes } from './stellar/bridge-routes'
 import { publicIn, previewIn, quoteIn, refreshIn, sources } from './stellar/bridge-in'
 import { suiNet } from '../gateway/sui'
 import { suiHome } from './sui/home'
@@ -101,7 +102,9 @@ export class BridgeService {
       if (isEvm(chain)) evmOrigins.push({ chain, assets })
       else origins.push({ chain, assets })
     }
-    return { available: true, from: ['USDC', 'XLM'], origins, evmOrigins, destinations }
+    // Only the list leaves out a coin with no route now: an order already open still finds it.
+    const routes = await bridgeRoutes(ctx)
+    return { available: true, from: ['USDC', 'XLM'], origins, evmOrigins, destinations: destinations.filter((d) => !routes.out[d.assetId]?.off) }
   }
 
   async postAccountsByAddressBridge(wallet: string, body: Reader) {

@@ -7,6 +7,7 @@
  * Stellar, Circle's own USDC minted there); every other token or chain goes through the NEAR Intents
  * bridge. Bringing in (BTC, USDT, USDC, MON from elsewhere) always arrives as USDC on Stellar.
  */
+import { ServiceNotice } from '../../components/ServiceNotice'
 import { FromChips, TheyReceive } from '../../components/SendCard'
 import { AmountPad, Money, useMoney } from '../../components/Money'
 import { useMySolana } from '../../lib/solanaWallet'
@@ -425,6 +426,7 @@ export function SendFlow({ to: toIn = '', chain: chainIn = '', bridge: bridgeIn 
   return (
     <Panel label={direct ? `Send on ${name}` : 'Send to another chain'} aside={direct ? undefined : <RoutePill cctp={viaCctp} swap={viaSwap} />}>
       <div className="space-y-4 p-5">
+        {!direct && <ServiceNotice needs={[viaCctp ? 'circle' : 'swaps']} />}
         {onBack && (
           <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-dim hover:text-fg">
             <ArrowLeft className="size-4" /> Back
@@ -807,9 +809,11 @@ export function ReceiveFlow({ source }: { source?: string } = {}) {
     {screen}
     <Panel label={source && s ? `${s.symbol} on ${s.chainName}` : 'Bring crypto in'} aside={source ? undefined : <RoutePill cctp={false} />}>
       <div className="space-y-4 p-5">
+        <ServiceNotice needs={['swaps']} />
         <HowItWorks symbol={s?.symbol} chainName={s?.chainName} chain={s?.chain} />
         {!source && <Select label="Send from" value={src} onChange={setSrc} options={opts.sources.map((x) => ({ value: x.assetId, label: `${x.symbol} on ${x.chainName}` }))} />}
-        <Field label="Amount (optional)" placeholder="Not sure? Leave it blank" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint="Leave it blank to send any amount above the bridge's small minimum. You get whatever arrives, as USDC." />
+        <Field label="Amount (optional)" placeholder="Not sure? Leave it blank" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} suffix={s?.symbol} hint={s?.minUsd ? `Leave it blank to send any amount above $${s.minUsd}. You get whatever arrives, as USDC.` : "Leave it blank to send any amount above the bridge's small minimum. You get whatever arrives, as USDC."} />
+        {s?.minUsd && <p className="rounded-xl bg-warn/10 px-3.5 py-3 text-sm text-warn">Send at least ${s.minUsd} of {s.symbol}. {s.chainName} has this minimum for now, and less can't be swapped.</p>}
         <Field
           label={`Your ${s?.chainName ?? ''} address, for refunds`}
           placeholder={s?.chain === 'btc' ? 'bc1…' : s?.chain === 'tron' ? 'T…' : 'Your address there'}

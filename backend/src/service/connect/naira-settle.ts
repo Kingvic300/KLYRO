@@ -15,6 +15,7 @@ import type { Ctx } from '../../configuration/context'
 import { ApiError, bad } from '../../exception/errors'
 import { fromUnits, stellarAddress, toUnits } from '../stellar/actions'
 import { CHAINS, bridgeOff, catalog, cleanAddress } from '../stellar/bridge'
+import { bridgeRoutes } from '../stellar/bridge-routes'
 import { assertRouteCap, buyBridgeFee, fmt, quoteTo, routeCapNgn, tokenOf, verifiesArrival, type BuyDestination } from '../stellar/buy'
 import { stellarNet, tokens } from '../stellar/net'
 import { findKlyroWallet } from '../stellar/klyro-payouts'
@@ -46,8 +47,8 @@ export const settleRequired = () => new ApiError(400, 'settle_required', `Say wh
 export async function settleNetworks(ctx: Ctx) {
   const stellar = { chain: 'stellar', chainName: 'Stellar', asset: 'USDC', maxNgn: ctx.cfg.LINQ_ONRAMP_MAX_NGN }
   if (bridgeOff(ctx)) return [stellar]
-  const { destinations } = await catalog(ctx)
-  return [stellar, ...destinations.map((d) => ({ chain: d.chain, chainName: d.chainName, asset: d.symbol, maxNgn: Math.min(routeCapNgn(ctx, d) ?? Infinity, ctx.cfg.LINQ_ONRAMP_MAX_NGN) }))]
+  const [{ destinations }, routes] = await Promise.all([catalog(ctx), bridgeRoutes(ctx)])
+  return [stellar, ...destinations.filter((d) => !routes.out[d.assetId]?.off).map((d) => ({ chain: d.chain, chainName: d.chainName, asset: d.symbol, maxNgn: Math.min(routeCapNgn(ctx, d) ?? Infinity, ctx.cfg.LINQ_ONRAMP_MAX_NGN) }))]
 }
 
 /**

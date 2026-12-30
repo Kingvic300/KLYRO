@@ -14,6 +14,7 @@ import Landing from './pages/Landing'
 import Developers from './pages/Developers'
 import Docs, { OldDocs } from './pages/Docs'
 import Changelog from './pages/Changelog'
+import Status from './pages/Status'
 import Transparency from './pages/Transparency'
 import Terms from './pages/Terms'
 import Privacy from './pages/Privacy'
@@ -86,6 +87,7 @@ const router = createBrowserRouter([
   { path: '/', element: <Landing />, errorElement: <RouteError /> },
   { path: '/developers', element: <Developers />, errorElement: <RouteError /> },
   { path: '/changelog', element: <Changelog />, errorElement: <RouteError /> },
+  { path: '/status', element: <Status />, errorElement: <RouteError /> },
   { path: '/transparency', element: <Transparency />, errorElement: <RouteError /> },
   { path: '/pay-link', element: <PayLinkInfo />, errorElement: <RouteError /> },
   { path: '/security', element: <SecurityInfo />, errorElement: <RouteError /> },
