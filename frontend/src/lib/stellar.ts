@@ -1030,6 +1030,8 @@ export interface SolWallet {
   address: string | null
   sol: string
   usdc: string
+  /** Not sent by a server from before USDT. */
+  usdt?: string
   balanceKnown?: boolean
 }
 export const sol = {

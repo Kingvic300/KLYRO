@@ -5,7 +5,7 @@
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { describe, expect, it, vi } from 'vitest'
-import { solArrived, solPaymentId, solStatus, usdcAccountOf, validSolAddress } from '../../src/gateway/solana-wallet'
+import { solArrived, solPaymentId, solBalance, solSendInfo, solStatus, SOL_USDC, SOL_USDT, tokenAccountOf, validSolAddress } from '../../src/gateway/solana-wallet'
 import { forgetSwitches } from '../../src/chains/switches'
 
 vi.mock('../../src/service/identity.service', () => ({ identityOf: async () => ({ id: 'i1', publicKey: Buffer.alloc(33, 2) }) }))
@@ -20,9 +20,11 @@ const me = Keypair.fromSeed(seed).publicKey
 const them = Keypair.fromSeed(new Uint8Array(32).fill(9)).publicKey
 const klyro = Keypair.fromSeed(new Uint8Array(32).fill(3)).publicKey
 const USDC = new PublicKey(T.SOL_USDC)
+const USDT = new PublicKey(T.SOL_USDT)
+const usdcAccountOf = (owner: string) => tokenAccountOf(owner, SOL_USDC)
 const BLOCK = '14X9gUsKsAhkSGAugfANMeuJzEKFUofCBUGqLBr7EzhP'
-const info = (over: object = {}) => ({ address: me.toBase58(), lamports: '50000000', usdc: '9000000', blockhash: BLOCK, lastValidBlockHeight: 100, rent: { account: 329_600, token: 754_475 }, to: { address: them.toBase58(), exists: true, plain: true, usdcAccount: true }, klyroFee: null, ...over })
-const send = (i: ReturnType<typeof info>, asset: 'SOL' | 'USDC', units: bigint | null) => T.buildSol(seed, i, T.planSol(i, asset, units), them.toBase58())
+const info = (over: object = {}) => ({ address: me.toBase58(), lamports: '50000000', usdc: '9000000', usdt: '4000000', blockhash: BLOCK, lastValidBlockHeight: 100, rent: { account: 329_600, token: 754_475 }, to: { address: them.toBase58(), exists: true, plain: true, usdcAccount: true, usdtAccount: true }, klyroFee: null, ...over })
+const send = (i: ReturnType<typeof info>, asset: 'SOL' | 'USDC' | 'USDT', units: bigint | null) => T.buildSol(seed, i, T.planSol(i, asset, units), them.toBase58())
 const bytes = (b64: string) => Transaction.from(Buffer.from(b64, 'base64'))
 const budget = (units: number) => [ComputeBudgetProgram.setComputeUnitLimit({ units }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 })]
 const same = (tx: string, want: Transaction) => {
@@ -44,9 +46,16 @@ describe('the transaction the phone signs', () => {
   })
   it('and for USDC, opening the recipient’s account when there is none', () => {
     const [mine, theirs] = [getAssociatedTokenAddressSync(USDC, me), getAssociatedTokenAddressSync(USDC, them)]
-    expect(T.usdcAccount(them.toBase58())).toBe(theirs.toBase58())
+    expect(T.tokenAccount(them.toBase58(), 'USDC')).toBe(theirs.toBase58())
     expect(usdcAccountOf(me.toBase58())).toBe(mine.toBase58())
     same(send(info(), 'USDC', 2_500_000n).tx, new Transaction().add(...budget(90_000), createAssociatedTokenAccountIdempotentInstruction(me, theirs, them, USDC), createTransferCheckedInstruction(mine, USDC, theirs, me, 2_500_000n, 6)))
+  })
+  it('and for USDT, moving Tether’s token and no other', () => {
+    const [mine, theirs] = [getAssociatedTokenAddressSync(USDT, me), getAssociatedTokenAddressSync(USDT, them)]
+    expect(SOL_USDT).toBe(T.SOL_USDT)
+    expect(T.tokenAccount(them.toBase58(), 'USDT')).toBe(theirs.toBase58())
+    expect(tokenAccountOf(me.toBase58(), SOL_USDT)).toBe(mine.toBase58())
+    same(send(info(), 'USDT', 2_500_000n).tx, new Transaction().add(...budget(90_000), createAssociatedTokenAccountIdempotentInstruction(me, theirs, them, USDT), createTransferCheckedInstruction(mine, USDT, theirs, me, 2_500_000n, 6)))
   })
   it('refuses another wallet’s key, a swapped recipient, a program and a token account', () => {
     const i = info()
@@ -71,6 +80,15 @@ describe('what a send costs and leaves', () => {
     const fresh = info({ to: { address: them.toBase58(), exists: false, plain: true, usdcAccount: false } })
     expect(() => T.planSol(fresh, 'SOL', 1_000n)).toThrow(/new/)
     expect(T.planSol(fresh, 'USDC', 1n).opening).toBe(754_475n)
+  })
+  it('counts USDT apart from USDC: its balance, and whether the recipient can take it', () => {
+    expect(() => T.planSol(info(), 'USDT', 4_000_001n)).toThrow(/that much USDT/)
+    expect(T.planSol(info(), 'USDT', null).units).toBe(4_000_000n)
+    const noUsdt = info({ to: { address: them.toBase58(), exists: true, plain: true, usdcAccount: true, usdtAccount: false } })
+    expect(T.planSol(noUsdt, 'USDT', 1n).opening).toBe(754_475n)
+    expect(T.planSol(noUsdt, 'USDC', 1n).opening).toBe(0n)
+    // A server from before USDT says nothing of it: nothing to send, never a guess.
+    expect(() => T.planSol(info({ usdt: undefined }), 'USDT', 1n)).toThrow(/that much USDT/)
   })
   it('USDC needs SOL for the fee, and a fee above the cap is never signed', () => {
     expect(() => T.planSol(info({ lamports: '1000' }), 'USDC', 1n)).toThrow(/paid in SOL/)
@@ -111,6 +129,16 @@ describe('the server', () => {
     const { svc } = setup({ btc: 'bc1q' })
     expect(await svc.register('C', me.toBase58())).toMatchObject({ address: me.toBase58(), balanceKnown: false })
     await expect(svc.register('C', them.toBase58())).rejects.toMatchObject({ code: 'sol_address_set' })
+  })
+  it('reads each token from its own account, for the wallet and for the recipient', async () => {
+    const token = (mint: string, amount: string) => ({ lamports: 1, owner: 'T', data: { parsed: { info: { mint, tokenAmount: { amount } } } } })
+    const wallet = { lamports: 7, owner: '11111111111111111111111111111111', data: [] }
+    const answer = (value: unknown[]) => (m: string) => ({ result: m === 'getMultipleAccounts' ? { value } : m === 'getLatestBlockhash' ? { value: { blockhash: BLOCK, lastValidBlockHeight: 9 } } : 5 })
+    expect(await solBalance(setup({ answer: answer([wallet, token(SOL_USDC, '11'), token(SOL_USDT, '22')]) }).ctx, me.toBase58())).toEqual({ lamports: '7', usdc: '11', usdt: '22' })
+    // A token of another mint is never counted.
+    expect(await solBalance(setup({ answer: answer([wallet, null, token(SOL_USDC, '22')]) }).ctx, me.toBase58())).toEqual({ lamports: '7', usdc: '0', usdt: '0' })
+    const i = await solSendInfo(setup({ answer: answer([wallet, token(SOL_USDC, '11'), token(SOL_USDT, '22'), wallet, null, token(SOL_USDT, '0')]) }).ctx, me.toBase58(), them.toBase58())
+    expect(i).toMatchObject({ usdc: '11', usdt: '22', to: { exists: true, plain: true, usdcAccount: false, usdtAccount: true } })
   })
   it('passes on only a payment signed by this wallet', async () => {
     const tx = send(info(), 'SOL', 1_000_000n)

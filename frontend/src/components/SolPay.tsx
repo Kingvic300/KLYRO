@@ -25,7 +25,8 @@ export function solCoins(w: SolWallet | null): SolCoin[] {
   const lamports = BigInt(w.sol)
   const out: SolCoin[] = []
   if (lamports > 0n) out.push({ address: w.address, asset: 'SOL', balance: solText(lamports), most: solText(lamports > KEEP ? lamports - KEEP : 0n) })
-  if (BigInt(w.usdc) > 0n) out.push({ address: w.address, asset: 'USDC', balance: unitsText(BigInt(w.usdc), 6), most: unitsText(BigInt(w.usdc), 6) })
+  for (const [asset, units] of [['USDC', BigInt(w.usdc)], ['USDT', BigInt(w.usdt ?? 0)]] as const)
+    if (units > 0n) out.push({ address: w.address, asset, balance: unitsText(units, 6), most: unitsText(units, 6) })
   return out
 }
 /** What the wallet holds on Solana, when it has an account there. */
@@ -106,7 +107,7 @@ export function SolPay({ from, to, asset, amount, forWhom, onSent, onCancel }: {
             <>
               {row('They receive', plan.units, asset)}
               {row('Network fee', plan.network)}
-              {plan.opening > 0n && row('Opening their USDC account', plan.opening)}
+              {plan.opening > 0n && row(`Opening their ${asset} account`, plan.opening)}
               {plan.klyro > 0n && row('Klyro fee', plan.klyro)}
             </>
           ) : (

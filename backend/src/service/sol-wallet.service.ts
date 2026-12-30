@@ -1,5 +1,5 @@
 /**
- * The wallet's own Solana address: SOL and USDC. The phone makes the key and signs; here the address is kept, balances are
+ * The wallet's own Solana address: SOL, USDC and USDT. The phone makes the key and signs; here the address is kept, balances are
  * read, and a signed payment is checked and passed on. People pay Solana's fee with their own SOL, so Klyro fronts nothing.
  */
 import { Injectable } from '@nestjs/common'
@@ -28,12 +28,12 @@ export class SolWalletService {
 
   async get(wallet: string) {
     const why = solOff(this.ctx)
-    if (why) return { enabled: false, reason: why, address: null, sol: '0', usdc: '0' }
+    if (why) return { enabled: false, reason: why, address: null, sol: '0', usdc: '0', usdt: '0' }
     const who = await identityOf(this.ctx, wallet)
     const address = who ? await solAddressOf(this.ctx, who.id) : null
-    if (!address) return { enabled: true, address: null, sol: '0', usdc: '0' }
+    if (!address) return { enabled: true, address: null, sol: '0', usdc: '0', usdt: '0' }
     const b = await solBalance(this.ctx, address).catch(() => null)
-    return { enabled: true, address, sol: b?.lamports ?? '0', usdc: b?.usdc ?? '0', balanceKnown: !!b }
+    return { enabled: true, address, sol: b?.lamports ?? '0', usdc: b?.usdc ?? '0', usdt: b?.usdt ?? '0', balanceKnown: !!b }
   }
 
   /** Set once. The Bitcoin address must be there first: its key is what opens this one, and what a recovery code keeps. */

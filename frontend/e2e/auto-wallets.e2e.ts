@@ -20,7 +20,7 @@ function answer(method: string, path: string, body: any): [number, unknown] {
   const coin = path.match(/\/(btc|sol|gno)$/)?.[1]
   if (coin) {
     if (method === 'PUT') have[coin] = body.address
-    return [200, { enabled: true, address: have[coin], sats: 0, pendingSats: 0, sol: '0', usdc: '0', balanceKnown: true }]
+    return [200, { enabled: true, address: have[coin], sats: 0, pendingSats: 0, sol: '0', usdc: '0', usdt: '2500000', balanceKnown: true }]
   }
   if (path.endsWith('/recovery-code')) return [200, { code }]
   if (path.endsWith('/passkey-vaults')) return [200, { items: [] }]
@@ -90,6 +90,8 @@ try {
   for (const net of ['btc', 'sol', 'gno']) {
     await receive(net)
     await popup.waitFor()
+    // Money this wallet holds as USDT, and what it needs to move it.
+    if (net === 'sol') await page.getByText('Receive a little SOL here before you send your USDT.').waitFor({ state: 'attached' })
     if (net === 'btc') await page.screenshot({ path: process.argv[2] ?? '/tmp/klyro-protect-first.png' })
   }
   await popup.getByRole('button', { name: 'Not now' }).click()

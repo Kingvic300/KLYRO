@@ -137,12 +137,13 @@ function FromWallet() {
     ...(evm ? evm.networks.flatMap((n) => [{ id: `evm:${n.id}:native`, symbol: n.native, network: n.name, direct: true }, { id: `evm:${n.id}:usdc`, symbol: 'USDC', network: n.name, direct: true }]) : []),
     { id: 'gno', symbol: 'GNOT', network: 'Gno', direct: true },
     ...(btcOn ? [{ id: 'btc', symbol: 'BTC', network: 'Bitcoin', direct: true }] : []),
-    ...(solana.on ? ['SOL', 'USDC'].map((symbol) => ({ id: 'sol', symbol, network: 'Solana', direct: true })) : []),
+    ...(solana.on ? ['SOL', 'USDC', 'USDT'].map((symbol) => ({ id: 'sol', symbol, network: 'Solana', direct: true })) : []),
   ]
   const routes = [
     ...own,
-    // A coin the wallet takes directly on a network is not also offered as a convert-to-USDC route there.
-    ...sources.map((x) => ({ id: x.assetId, symbol: x.symbol.toUpperCase(), network: x.chainName, direct: false })).filter((x) => !own.some((o) => o.symbol === x.symbol && o.network === x.network)),
+    // A coin the wallet takes directly on a network is not also offered as a convert-to-USDC route there. USDT on Solana is
+    // offered both ways: held there it needs SOL to move, which somebody paid from an exchange may not have.
+    ...sources.map((x) => ({ id: x.assetId, symbol: x.symbol.toUpperCase(), network: x.chainName, direct: false })).filter((x) => (x.symbol === 'USDT' && x.network === 'Solana') || !own.some((o) => o.symbol === x.symbol && o.network === x.network)),
   ]
 
   // ?net=sui (from the wallet menu) opens that network once it has loaded; USDC is on all three.
@@ -160,7 +161,7 @@ function FromWallet() {
           ...(suiAddress ? [{ network: 'Sui', address: suiAddress, takes: 'USDC and SUI' }] : []),
           ...(sn ? [{ network: 'Starknet', address: sn.address, takes: 'USDC, STRK and ETH' }] : []),
           ...(btcAddress ? [{ network: 'Bitcoin', address: btcAddress, takes: 'BTC' }] : []),
-          ...(solana.address ? [{ network: 'Solana', address: solana.address, takes: 'SOL and USDC' }] : []),
+          ...(solana.address ? [{ network: 'Solana', address: solana.address, takes: 'SOL, USDC and USDT' }] : []),
         ]}
       />
       <CoinNetwork routes={routes} coin={coin} chosen={chosen} onChange={(c, id) => (setCoin(c), setPick(id))} directNote="Your own address there" />

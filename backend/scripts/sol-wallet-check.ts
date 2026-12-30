@@ -1,11 +1,11 @@
 /**
- * Runs the app's SOL and USDC payments on Solana mainnet in simulation, spending nothing: the bytes the phone would sign, with a
+ * Runs the app's SOL, USDC and USDT payments on Solana mainnet in simulation, spending nothing: the bytes the phone would sign, with a
  * well-funded public wallet put in place of the test one (signatures are not checked in a simulation).
  *
  *   npx tsx scripts/sol-wallet-check.ts [funded address]
  */
 import { Keypair, PublicKey } from '@solana/web3.js'
-import { buildSol, networkFee, planSol, usdcAccount } from '../../frontend/src/lib/solTx'
+import { buildSol, networkFee, planSol, tokenAccount } from '../../frontend/src/lib/solTx'
 import { solSendInfo, solStatus } from '../src/gateway/solana-wallet'
 import type { Ctx } from '../src/configuration/context'
 
@@ -19,13 +19,17 @@ const swap = (b: Buffer, from: string, to: string) => {
   for (let i = b.indexOf(f); i >= 0; i = b.indexOf(f, i + 32)) t.copy(b, i)
 }
 const live = await solSendInfo(ctx, rich, fresh)
-console.log(`${rich} holds ${live.lamports} lamports and ${live.usdc} USDC units; rent ${live.rent.account} and ${live.rent.token}`)
-for (const asset of ['SOL', 'USDC'] as const) {
+console.log(`${rich} holds ${live.lamports} lamports, ${live.usdc} USDC units and ${live.usdt} USDT units; rent ${live.rent.account} and ${live.rent.token}`)
+for (const asset of ['SOL', 'USDC', 'USDT'] as const) {
   const info = { ...live, address: me, klyroFee: null }
+  if (asset !== 'SOL' && BigInt(asset === 'USDC' ? live.usdc : live.usdt) < 1_000_000n) {
+    console.log(`SKIP  ${asset}: that wallet holds none. Pass one that does.`)
+    continue
+  }
   const plan = planSol(info, asset, 1_000_000n)
   const b = Buffer.from(buildSol(seed, info, plan, fresh).tx, 'base64')
   swap(b, me, rich)
-  swap(b, usdcAccount(me), usdcAccount(rich))
+  if (asset !== 'SOL') swap(b, tokenAccount(me, asset), tokenAccount(rich, asset))
   const r = (await (await fetch(ctx.cfg.SOLANA_WALLET_RPC_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'simulateTransaction', params: [b.toString('base64'), { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' }] }) })).json()) as { result?: { value: { err: unknown; unitsConsumed: number; fee?: number; logs: string[] } }; error?: unknown }
   const v = r.result?.value
   const ok = !!v && v.err === null

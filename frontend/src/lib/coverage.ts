@@ -7,7 +7,7 @@ export async function readCoverage(wallet: string) {
   const networks = cfg.enabled ? (cfg.networks ?? []) : []
   // Unread counts as guarded: no warning without knowing.
   const guarded = !account || !!account.recoveryConfig?.guardians.length
-  return { code: saved.code, guarded, networks, evm: networks.length ? await evmWallet.home(wallet) : null, btc: coin?.address ?? null, sats: coin?.balanceKnown === false ? 0 : (coin?.sats ?? 0), gno: gno?.address ?? null, sui: onSui?.code === undefined ? null : onSui, stellar: account?.balances ?? null, solana: solana?.address ? { SOL: Number(solana.sol) / 1e9, USDC: Number(solana.usdc) / 1e6 } : null }
+  return { code: saved.code, guarded, networks, evm: networks.length ? await evmWallet.home(wallet) : null, btc: coin?.address ?? null, sats: coin?.balanceKnown === false ? 0 : (coin?.sats ?? 0), gno: gno?.address ?? null, sui: onSui?.code === undefined ? null : onSui, stellar: account?.balances ?? null, solana: solana?.address ? { SOL: Number(solana.sol) / 1e9, USDC: Number(solana.usdc) / 1e6, USDT: Number(solana.usdt ?? 0) / 1e6 } : null }
 }
 export type Coverage = Awaited<ReturnType<typeof readCoverage>>
 

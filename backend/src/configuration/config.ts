@@ -100,7 +100,7 @@ const Env = z.object({
   /** Klyro's fee on a Bitcoin send, paid to this address (bc1q…) in the same transaction. Unset: no fee. An address only, never a key. */
   BTC_FEE_ADDRESS: z.string().optional(),
   /**
-   * SOL and USDC on Solana in the wallet, at an address the phone works out from the Bitcoin key (so BTC_WALLETS_ENABLED too).
+   * SOL, USDC and USDT on Solana in the wallet, at an address the phone works out from the Bitcoin key (so BTC_WALLETS_ENABLED too).
    * People pay Solana's fee with their own SOL: Klyro fronts nothing.
    */
   SOL_WALLETS_ENABLED: bool.default(false),

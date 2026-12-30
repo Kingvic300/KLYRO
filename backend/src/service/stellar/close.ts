@@ -105,6 +105,7 @@ export async function blockersFor(ctx: Ctx, address: string) {
       // Less than the network's own fee can never be sent.
       if (BigInt(b.lamports) > 5_100n) found.push(`${formatUnits(BigInt(b.lamports), 9)} SOL on Solana`)
       if (BigInt(b.usdc) > 0n) found.push(`${formatUnits(BigInt(b.usdc), 6)} USDC on Solana`)
+      if (BigInt(b.usdt) > 0n) found.push(`${formatUnits(BigInt(b.usdt), 6)} USDT on Solana`)
     } catch {
       unread.push('Solana')
     }

@@ -1,5 +1,5 @@
 /**
- * Building and signing a Solana payment on the device: SOL or USDC, paid for with the wallet's own SOL. No network here.
+ * Building and signing a Solana payment on the device: SOL, USDC or USDT, paid for with the wallet's own SOL. No network here.
  * Checked against @solana/web3.js in backend/test/stellar/sol-wallet.test.ts.
  */
 import { ed25519 } from '@noble/curves/ed25519.js'
@@ -12,18 +12,21 @@ const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const BUDGET = 'ComputeBudget111111111111111111111111111111'
 export const SOL_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+export const SOL_USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'
 
 /** The wallet's Solana seed. Fixed forever: changing either word changes every wallet's address. */
 export const solSeed = (btcKey: Uint8Array) => hkdf(sha256, btcKey, enc.encode('klyro/solana/v1/salt'), enc.encode('klyro/solana/v1/key'), 32)
 export const solAddressOf = (seed: Uint8Array) => toB58(ed25519.getPublicKey(seed))
 
-export type SolAsset = 'SOL' | 'USDC'
-export const SOL_DECIMALS: Record<SolAsset, number> = { SOL: 9, USDC: 6 }
+export type SolToken = 'USDC' | 'USDT'
+export type SolAsset = 'SOL' | SolToken
+export const SOL_DECIMALS: Record<SolAsset, number> = { SOL: 9, USDC: 6, USDT: 6 }
+const MINT: Record<SolToken, string> = { USDC: SOL_USDC, USDT: SOL_USDT }
 
 /** The base fee of one signature, and what is offered per unit of work so that it lands when the network is busy. */
 const SIGNATURE_FEE = 5_000n
 const PRICE = 50_000n
-const WORK: Record<SolAsset, number> = { SOL: 2_000, USDC: 90_000 }
+const WORK: Record<SolAsset, number> = { SOL: 2_000, USDC: 90_000, USDT: 90_000 }
 export const networkFee = (asset: SolAsset) => SIGNATURE_FEE + (BigInt(WORK[asset]) * PRICE + 999_999n) / 1_000_000n
 
 export class SolSendError extends Error {}
@@ -48,13 +51,13 @@ export function parseSolAddress(text: string): string | null {
   }
 }
 
-/** Where `owner` keeps its USDC. */
-export function usdcAccount(owner: string): string {
+/** Where `owner` keeps its USDC or USDT. */
+export function tokenAccount(owner: string, token: SolToken): string {
   for (let bump = 255; bump >= 0; bump--) {
-    const h = sha256(concat(fromB58(owner), fromB58(TOKEN), fromB58(SOL_USDC), Uint8Array.of(bump), fromB58(ATA), enc.encode('ProgramDerivedAddress')))
+    const h = sha256(concat(fromB58(owner), fromB58(TOKEN), fromB58(MINT[token]), Uint8Array.of(bump), fromB58(ATA), enc.encode('ProgramDerivedAddress')))
     if (!onCurve(h)) return toB58(h)
   }
-  throw new Error('No USDC account for that address.')
+  throw new Error(`No ${token} account for that address.`)
 }
 
 /** What the server read from the network for this payment. */
@@ -62,19 +65,21 @@ export interface SolInfo {
   address: string
   lamports: string
   usdc: string
+  /** Not sent by a server from before USDT. */
+  usdt?: string
   blockhash: string
   lastValidBlockHeight: number
-  /** The least an account must hold to exist, and what opening a USDC account costs. */
+  /** The least an account must hold to exist, and what opening a token account costs. */
   rent: { account: number; token: number }
   /** About the recipient, when one was named. `plain`: not a program or a token account. */
-  to?: { address: string; exists: boolean; plain: boolean; usdcAccount: boolean } | null
+  to?: { address: string; exists: boolean; plain: boolean; usdcAccount: boolean; usdtAccount?: boolean } | null
   klyroFee?: { address: string; lamports: string } | null
 }
 export interface SolPlan {
   asset: SolAsset
   units: bigint
   network: bigint
-  /** Opening the recipient's USDC account, when they have none. */
+  /** Opening the recipient's account for the token, when they have none. */
   opening: bigint
   klyro: bigint
 }
@@ -86,14 +91,15 @@ export function planSol(info: SolInfo, asset: SolAsset, units: bigint | null): S
   const network = networkFee(asset)
   const klyro = BigInt(info.klyroFee?.lamports ?? 0)
   if (klyro < 0n || klyro > KLYRO_CAP) throw new SolSendError('The fee does not look right. Nothing was sent.')
-  const opening = asset === 'USDC' && info.to && !info.to.usdcAccount ? BigInt(info.rent.token) : 0n
+  const open = asset === 'USDT' ? info.to?.usdtAccount : info.to?.usdcAccount
+  const opening = asset !== 'SOL' && info.to && !open ? BigInt(info.rent.token) : 0n
   const fees = network + klyro + opening
   const sol = BigInt(info.lamports)
   const rent = BigInt(info.rent.account)
-  const held = asset === 'SOL' ? sol : BigInt(info.usdc)
+  const held = asset === 'SOL' ? sol : BigInt((asset === 'USDT' ? info.usdt : info.usdc) ?? 0)
   const amount = units ?? (asset === 'SOL' ? sol - fees : held)
-  if (asset === 'USDC') {
-    if (amount > held) throw new SolSendError('You do not have that much USDC on Solana.')
+  if (asset !== 'SOL') {
+    if (amount > held) throw new SolSendError(`You do not have that much ${asset} on Solana.`)
     // The account that pays must stay above the least an account can hold.
     if (sol < fees + rent) throw new SolSendError(`Solana's fee is paid in SOL. This needs about ${solText(fees + rent)} SOL in your wallet.`)
   } else {
@@ -169,10 +175,11 @@ export function buildSol(seed: Uint8Array, info: SolInfo, plan: SolPlan, to: str
   ]
   if (plan.asset === 'SOL') ixs.push(pay(from, to, plan.units))
   else {
-    const [mine, theirs] = [usdcAccount(from), usdcAccount(to)]
+    const mint = MINT[plan.asset]
+    const [mine, theirs] = [tokenAccount(from, plan.asset), tokenAccount(to, plan.asset)]
     // Does nothing when the account is already there.
-    ixs.push({ program: ATA, keys: [{ key: from, signer: true, writable: true }, { key: theirs, writable: true }, { key: to }, { key: SOL_USDC }, { key: SYSTEM }, { key: TOKEN }], data: Uint8Array.of(1) })
-    ixs.push({ program: TOKEN, keys: [{ key: mine, writable: true }, { key: SOL_USDC }, { key: theirs, writable: true }, { key: from, signer: true }], data: concat(Uint8Array.of(12), le(plan.units, 8), Uint8Array.of(6)) })
+    ixs.push({ program: ATA, keys: [{ key: from, signer: true, writable: true }, { key: theirs, writable: true }, { key: to }, { key: mint }, { key: SYSTEM }, { key: TOKEN }], data: Uint8Array.of(1) })
+    ixs.push({ program: TOKEN, keys: [{ key: mine, writable: true }, { key: mint }, { key: theirs, writable: true }, { key: from, signer: true }], data: concat(Uint8Array.of(12), le(plan.units, 8), Uint8Array.of(6)) })
   }
   if (plan.klyro > 0n) ixs.push(pay(from, info.klyroFee!.address, plan.klyro))
   const msg = message(from, info.blockhash, ixs)

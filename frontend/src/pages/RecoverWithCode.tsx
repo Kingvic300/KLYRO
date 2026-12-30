@@ -302,10 +302,11 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
       {solana && (
         <Panel label="Solana" aside={<NetworkLogo network="Solana" className="size-5" />}>
           <div className="space-y-5 p-5">
-            {/* USDC first: its fee is paid in SOL. */}
+            {/* Tokens first: their fee is paid in SOL. */}
             <MoveOut symbol="USDC" network="Solana" amount={unitsText(BigInt(solana.usdc), 6)} empty={solana.usdc === '0'} valid={(a) => !!parseSolAddress(a)} placeholder="Solana address" busy={busy} onGo={(to) => moveSol('USDC', to)} />
+            {(solana.usdt ?? '0') !== '0' && <MoveOut symbol="USDT" network="Solana" amount={unitsText(BigInt(solana.usdt!), 6)} empty={false} valid={(a) => !!parseSolAddress(a)} placeholder="Solana address" busy={busy} onGo={(to) => moveSol('USDT', to)} />}
             <MoveOut symbol="SOL" network="Solana" amount={solText(solana.lamports)} empty={solana.lamports === '0'} valid={(a) => !!parseSolAddress(a)} placeholder="Solana address" busy={busy} onGo={(to) => moveSol('SOL', to)} />
-            {solana.usdc !== '0' && <p className="text-xs text-dim">Move the USDC first: its fee is paid in SOL.</p>}
+            {(solana.usdc !== '0' || (solana.usdt ?? '0') !== '0') && <p className="text-xs text-dim">Move the USDC and USDT first: their fee is paid in SOL.</p>}
           </div>
         </Panel>
       )}

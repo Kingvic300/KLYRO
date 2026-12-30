@@ -1,4 +1,4 @@
-/** The wallet's own Solana account inside Receive: make it from the passkey, receive SOL and USDC, and send them. */
+/** The wallet's own Solana account inside Receive: make it from the passkey, receive SOL, USDC and USDT, and send them. */
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUpRight, Check, Info, ShieldCheck, Smartphone } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -87,7 +87,7 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
       <Panel label="Make your Solana wallet">
         <div className="space-y-4 p-5">
           <ul className="space-y-3 text-sm">
-            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Hold SOL and USDC on Solana at your own address. Made on your phone, with your fingerprint or face.</span></li>
+            <li className="flex gap-3"><Smartphone className="mt-0.5 size-5 shrink-0 text-dim" /><span>Hold SOL, USDC and USDT on Solana at your own address. Made on your phone, with your fingerprint or face.</span></li>
             <li className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-dim" /><span>Klyro stores only the address, never the key. It opens with the same key as your Bitcoin wallet, which is made too if you have none.</span></li>
             <li className="flex gap-3"><Info className="mt-0.5 size-5 shrink-0 text-dim" /><span>If you lose this phone, only a backup device or a recovery code that covers Bitcoin brings this money back. <Link to="/app/security/recovery" className="underline underline-offset-2">Make a code</Link> after this.</span></li>
           </ul>
@@ -118,7 +118,7 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
       ) : (
         <Panel label="Balance">
           <div className="space-y-3 p-5">
-            {(['SOL', 'USDC'] as const).map((a) => (
+            {(['SOL', 'USDC', 'USDT'] as const).map((a) => (
               <p key={a} className="font-display text-2xl font-semibold tabular-nums"><Money amount={coins.find((c) => c.asset === a)?.balance ?? '0'} symbol={a} /></p>
             ))}
             {w.balanceKnown === false && <p className="text-sm text-dim">The balance could not be read just now. Try again in a moment.</p>}
@@ -130,7 +130,7 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
             ) : (
               <p className="text-sm text-dim">To send, open Klyro on your phone: the key is made there from your fingerprint or face.</p>
             ))}
-            {coins.some((c) => c.asset === 'USDC') && !coins.some((c) => c.asset === 'SOL') && <p className="text-sm text-warn">Solana's fee is paid in SOL. Receive a little SOL here before you send your USDC.</p>}
+            {coins.some((c) => c.asset !== 'SOL') && !coins.some((c) => c.asset === 'SOL') && <p className="text-sm text-warn">Solana's fee is paid in SOL. Receive a little SOL here before you send your {coins.map((c) => c.asset).join(' or ')}.</p>}
           </div>
         </Panel>
       )}
@@ -138,7 +138,7 @@ export function SolanaCard({ onMade }: { onMade?: () => void } = {}) {
         <div className="flex flex-col items-center gap-4 p-5">
           <QrCode url={w.address} scanLine={false} />
           <CopyText value={w.address} display={w.address} className="max-w-full text-center text-sm [overflow-wrap:anywhere]" />
-          <p className="text-center text-sm text-dim">Send only SOL or USDC, on the Solana network, to this address. Klyro cannot show or send other tokens sent here.</p>
+          <p className="text-center text-sm text-dim">Send only SOL, USDC or USDT, on the Solana network, to this address. Klyro cannot show or send other tokens sent here.</p>
         </div>
       </Panel>
     </div>

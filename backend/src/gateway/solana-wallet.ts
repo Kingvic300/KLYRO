@@ -5,6 +5,7 @@ import type { Ctx } from '../configuration/context'
 import { unavailable } from '../exception/errors'
 
 export const SOL_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+export const SOL_USDT = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'
 const SYSTEM = '11111111111111111111111111111111'
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const ATA = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
@@ -27,7 +28,8 @@ export function solOff(ctx: Ctx): string | null {
   if (!ctx.cfg.BTC_WALLETS_ENABLED) return 'Solana wallets need Bitcoin wallets switched on.'
   return null
 }
-export const usdcAccountOf = (owner: string) => PublicKey.findProgramAddressSync([new PublicKey(owner).toBytes(), new PublicKey(TOKEN).toBytes(), new PublicKey(SOL_USDC).toBytes()], new PublicKey(ATA))[0].toBase58()
+/** Where `owner` keeps a token. */
+export const tokenAccountOf = (owner: string, mint: string) => PublicKey.findProgramAddressSync([new PublicKey(owner).toBytes(), new PublicKey(TOKEN).toBytes(), new PublicKey(mint).toBytes()], new PublicKey(ATA))[0].toBase58()
 
 /** Solana's own answer that it will not take the transaction. Anything else leaves it unknown. */
 export class SolRefused extends Error {}
@@ -43,29 +45,32 @@ async function rpc<T>(ctx: Ctx, method: string, params: unknown[]): Promise<T> {
 
 interface Account { lamports: number; owner: string; data: { parsed?: { info?: { mint?: string; owner?: string; tokenAmount?: { amount: string } } } } | unknown[] }
 const accounts = (ctx: Ctx, keys: string[]) => rpc<{ value: (Account | null)[] }>(ctx, 'getMultipleAccounts', [keys, { encoding: 'jsonParsed', commitment: 'confirmed' }]).then((r) => r.value)
-const usdcIn = (a: Account | null | undefined) => (a && !Array.isArray(a.data) && a.data.parsed?.info?.mint === SOL_USDC ? (a.data.parsed.info.tokenAmount?.amount ?? '0') : '0')
+const tokenIn = (a: Account | null | undefined, mint: string) => (a && !Array.isArray(a.data) && a.data.parsed?.info?.mint === mint ? (a.data.parsed.info.tokenAmount?.amount ?? '0') : '0')
 
-/** Lamports and USDC units, as text. */
+const tokensOf = (owner: string) => [tokenAccountOf(owner, SOL_USDC), tokenAccountOf(owner, SOL_USDT)]
+
+/** Lamports, USDC and USDT units, as text. */
 export async function solBalance(ctx: Ctx, address: string) {
-  const [main, usdc] = await accounts(ctx, [address, usdcAccountOf(address)])
-  return { lamports: String(main?.lamports ?? 0), usdc: usdcIn(usdc) }
+  const [main, usdc, usdt] = await accounts(ctx, [address, ...tokensOf(address)])
+  return { lamports: String(main?.lamports ?? 0), usdc: tokenIn(usdc, SOL_USDC), usdt: tokenIn(usdt, SOL_USDT) }
 }
 
 export async function solSendInfo(ctx: Ctx, address: string, to: string | null) {
   const [found, latest, account, token] = await Promise.all([
-    accounts(ctx, [address, usdcAccountOf(address), ...(to ? [to, usdcAccountOf(to)] : [])]),
+    accounts(ctx, [address, ...tokensOf(address), ...(to ? [to, ...tokensOf(to)] : [])]),
     rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(ctx, 'getLatestBlockhash', [{ commitment: 'confirmed' }]),
     rpc<number>(ctx, 'getMinimumBalanceForRentExemption', [0]),
     rpc<number>(ctx, 'getMinimumBalanceForRentExemption', [165]),
   ])
-  const [main, usdc, theirs, theirUsdc] = found
+  const [main, usdc, usdt, theirs, theirUsdc, theirUsdt] = found
   return {
     address,
     lamports: String(main?.lamports ?? 0),
-    usdc: usdcIn(usdc),
+    usdc: tokenIn(usdc, SOL_USDC),
+    usdt: tokenIn(usdt, SOL_USDT),
     ...latest.value,
     rent: { account, token },
-    to: to ? { address: to, exists: !!theirs, plain: !theirs || theirs.owner === SYSTEM, usdcAccount: !!theirUsdc } : null,
+    to: to ? { address: to, exists: !!theirs, plain: !theirs || theirs.owner === SYSTEM, usdcAccount: !!theirUsdc, usdtAccount: !!theirUsdt } : null,
   }
 }
 
