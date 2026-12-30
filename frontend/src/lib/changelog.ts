@@ -29,6 +29,7 @@ export const CHANGELOG: Entry[] = [
     date: '2026-12-30',
     items: [
       app('changed', 'Only coins that work right now', 'Klyro checks every few minutes which coins can be swapped, and leaves out any that can\'t until they can again. When a network asks for a minimum, such as $100 on Tron, you see it before you send.'),
+      app('changed', 'The coins on Home move like real coins', 'They roll, spin and knock into each other, swing from where you hold them, and go where you throw them. Swing the mouse into them to scatter them.'),
       app('added', 'A status page', 'See at klyro.usestakesync.xyz/status whether naira payments, coin swaps, USDC transfers and Stellar are working. If one is not, Klyro also says so on the screens that need it, before you start.'),
     ],
   },
