@@ -1,0 +1,7 @@
+{
+  "cli": { "appVersionSource": "local" },
+  "build": {
+    "phone": { "distribution": "internal", "android": { "buildType": "apk" } },
+    "production": {}
+  }
+}

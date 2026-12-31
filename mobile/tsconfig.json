@@ -1,0 +1,40 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "types": [
+      "react"
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@klyro/web/*": [
+        "../frontend/src/lib/*"
+      ],
+      "@klyro/sdk/login": [
+        "../sdk/src/login.ts"
+      ],
+      "@klyro/sdk/verify/stellar": [
+        "../sdk/src/verify-stellar.ts"
+      ],
+      "@noble/*": [
+        "./node_modules/@noble/*"
+      ],
+      "@scure/*": [
+        "./node_modules/@scure/*"
+      ],
+      "@stellar/*": [
+        "./node_modules/@stellar/*"
+      ]
+    }
+  },
+  "exclude": ["preview/server.ts", "node_modules"],
+  "include": [
+    "src",
+    "test",
+    "preview",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
+}

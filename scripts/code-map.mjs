@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = 'docs/CODE_MAP.md'
-const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'backend/src', 'frontend/src', 'admin/src', 'sdk/src'], { cwd: root, encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'backend/src', 'frontend/src', 'admin/src', 'sdk/src', 'mobile/src'], { cwd: root, encoding: 'utf8' })
   .split('\n')
   .filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('.d.ts'))
   .sort()

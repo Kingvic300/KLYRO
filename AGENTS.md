@@ -31,6 +31,7 @@ New work goes on the Stellar side unless asked otherwise. `/v1/market/solana` an
 |---|---|
 | `frontend/` | Wallet and public site. React 19, Vite, Tailwind 4. Routes are in `src/main.tsx`; wallet pages in `src/pages/app/` |
 | `backend/` | API and workers in one process. NestJS on Express, Postgres, Redis |
+| `mobile/` | The iPhone and Android app. Expo, React Native; its own package, not a workspace. GitHub builds the APK. [README](mobile/README.md) |
 | `admin/` | Staff console, React |
 | `sdk/` | `@klyro/sdk`, used by the frontend and backend too. Build it first. Not on npm |
 | `sdks/` | The Connect API for Python, Java, Go, PHP, Ruby and .NET. Methods are generated: edit the table in `sdks/generate.py`. [PUBLISHING.md](sdks/PUBLISHING.md) |
@@ -123,6 +124,7 @@ npm run build -w sdk              # first, after any SDK change
 npm run typecheck -w backend
 npm run build -w frontend         # also typechecks
 npm run lint
+cd mobile && npm run typecheck && npm test    # the phone app, after npm install there
 npm run map                       # rebuild docs/CODE_MAP.md
 ```
 
@@ -147,6 +149,7 @@ Run typecheck, build and lint for what you touched, plus the tests of that area.
 
 ## Known gaps
 
+- The phone app moves only the Klyro (Stellar) balance. Recovery, devices, limits and other networks are changed in the web app.
 - `/v1/openapi.json` covers the original routes, not `/v1/stellar` or `/v1/connect`. Use the code map for routes and `llms.txt` for Connect.
 - EVM and Sui sends have no contract-enforced limits.
 - Backup passkeys (`components/DeviceNetworks.tsx`): Stellar takes them at once; EVM owners are synced per network (`/v1/evm/wallet/devices/prepare`); Bitcoin and Gno keys are sealed to the other passkey's PRF secret (`lib/backupPasskey.ts`, `service/passkey-vault.service.ts`) and cannot be taken back from a device; Sui keeps its address through address aliases (`service/sui/keep.ts`), off unless `SUI_KEEP_ADDRESS`, and until then its address changes with the devices.
