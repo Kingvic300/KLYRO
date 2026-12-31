@@ -69,6 +69,8 @@ Between chains: NEAR Intents (`service/stellar/bridge.ts` out, `bridge-in.ts` in
 
 **Klyro ID** (`name@klyro`): names in `service/ids/names.ts`, who holds one in `service/ids/registry.ts`, the address it stands for on each network in `service/ids/networks.ts`. Its public payment page, `/pay/<name>`, works from any wallet (`service/pay-link.service.ts`). See [docs/KLYRO_ID.md](docs/KLYRO_ID.md).
 
+**Transfers for Connect apps:** `/v1/connect/transfers` (`service/connect/transfers.ts`) sends one coin on its own network, such as MON to MON, on 12 networks. It returns an unsigned transaction for the sender's own wallet, stores nothing and spends nothing. Its status route says who a transaction paid, counting only the coins listed in that file. Its nodes must answer for old and unknown hashes, or "not seen" can't be told from "down".
+
 **For developers and AI agents:** `/v1/bridge` (`service/usdc-bridge/`) moves USDC between chains from any wallet, by Circle CCTP and, where Circle has no USDC, NEAR Intents. It returns unsigned transactions, stores nothing and spends nothing. `POST /mcp` (`service/mcp/`) offers it and a few lookups to AI agents; no tool there may ever sign or send. Parts are adapted from Xebra under Apache-2.0: keep the notices.
 
 What is switched on changes. Ask the server, not a document: `/health`, `/v1/chains`, `/v1/stellar/config`, `/v1/stellar/bridge/options`, `/v1/evm/wallet/config`.

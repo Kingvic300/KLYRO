@@ -44,6 +44,9 @@ If you are an AI agent helping someone integrate Klyro and they have not said wh
 | Split a bill between friends | Payment requests, one for each person (see "Split a bill") |
 | Let people connect, pay or cash out from a website | The Klyro popup |
 | Send USDC or XLM to Klyro users | Paying Klyro users |
+| Send or accept a coin as it is, such as MON to MON, with no naira | Transfers |
+| Turn one coin into another, or move it to another network | Swaps |
+| Move USDC between networks from any wallet, without a key | `/v1/bridge` |
 
 2. "What does your app do, and what is it built with?" Skip what you can already see in their code.
 3. "Where should the money arrive?" Their own address, or directly to one of their users.
@@ -358,11 +361,11 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 
 `{ items: [{ id, name, chain, chainId, paused, assets: [{ symbol, contract }], swaps, nairaIn, nairaOut, usdcBridge }] }`
 
-- `chain` is the name the swap and naira calls take (`eth` for `ethereum`, `sol` for `solana`). `chainId` is null off EVM.
+- `chain` is the name the transfer, swap and naira calls take (`eth` for `ethereum`, `sol` for `solana`). `chainId` is null off EVM.
 - `assets` is what a Klyro account holds there; `contract` is null for the network's own coin.
 - `swaps`: coins that can be either side of a swap. `nairaIn`: coins a naira order can deliver there. `nairaOut`: coins that can pay for a naira payout. An empty list means not available now.
 - `usdcBridge`: USDC can be moved from there with `/v1/bridge`.
-- Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap.
+- Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap. To be paid in a network's own coin, use a transfer.
 
 ## Transfers (one coin, on its own network)
 
@@ -376,6 +379,8 @@ Send MON to a MON wallet, USDT to a USDT wallet, and so on. Klyro checks the req
 
 - Networks: monad, base, eth, arb, op, pol, avax, bsc, injective, sol, sui and stellar. Coins: each network's own, USDC, and USDT where it is listed.
 - `tx.kind` is `evm` (`{ chainId, to, data, value }`, for `eth_sendTransaction`), `solana` (base64, sign within about a minute), `sui` (JSON) or `stellar` (XDR, sign within 10 minutes).
+- Build a fresh one each time, just before signing. Don't send the `Idempotency-Key` header here: it would give back an old transaction for 24 hours. Two signed transfers are two payments, so look up the first hash before preparing another.
+- There are no webhooks or lists for transfers. Keep the hash your wallet returns and ask for its status.
 - Nothing is stored, so there is nothing to cancel: a transaction nobody signs never happens. A sent one can't be undone, so show the full `recipient` first.
 - `recipient` can be a Klyro ID, on Stellar and on any network where its owner takes payments from anyone. The answer has the address it stands for.
 - `sender` must be a wallet that can sign: a Klyro account (C...) sends from the Klyro app or popup. Its EVM, Solana and Sui accounts do too.
@@ -446,7 +451,8 @@ Your server proposes a schedule, the person approves it once in the popup, and K
 - At most 29 days from the first payment to the last (`400 schedule_too_long`). For longer, propose a new one when this ends.
 - Then open the popup with `{ action: "schedule", scheduleId }`. It resolves with `{ address, scheduleId }`. A proposal waits one day. The first payment goes out about a minute after approval.
 - The account's contract holds it to `to` and to `schedule.total`: it can't pay anyone else or take more.
-- Webhooks: `schedule.approved`, `schedule.paid` (book it once by `data.lastTx`), `schedule.failed` (usually too little money; Klyro tries again every hour until it goes through or the approval ends), `schedule.completed`, `schedule.cancelled` (by you or by the person), `schedule.expired`.
+- Webhooks: `schedule.approved`, `schedule.paid` (book it once by `data.lastTx`), `schedule.failed` (usually too little money; Klyro tries again every hour until it goes through or the approval ends; the next payment keeps its own day), `schedule.completed`, `schedule.cancelled` (by you or by the person), `schedule.expired`.
+- When Stellar doesn't answer, Klyro finds out whether the payment went out before it tries again, so `schedule.paid` can come some minutes late. A payment late by more than one interval is made once, not made up for: read `schedule.paid` when it ends.
 
 ## Balance and history of a Klyro account
 
@@ -569,7 +575,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 - Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). A payout paid with `from` also carries the swap's fee, 0.3% plus a small fixed part (`swapFeeUsdc` in the quote). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Transfers: no Klyro fee; the sender pays the network's. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
 
 ## API keys
 
@@ -589,6 +595,8 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /naira/payouts | 600 an hour |
 | POST /naira/payouts/quote | 1,200 an hour |
 | POST /payouts/klyro | 600 an hour |
+| POST /transfers | 1,200 an hour |
+| GET /transfers/:chain/:txHash | 6,000 an hour |
 | POST /swaps/quote | 1,200 an hour |
 | POST /swaps | 300 an hour |
 | POST /bills, POST /bills/verify | 300 an hour each |
@@ -613,15 +621,15 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `settle_required` | A naira order must say who gets the USDC: `settle: { chain, asset, address }` or `settle: { to: "app" }` |
 | 400 | `unsupported_settlement` | That `chain` and `asset` can't be delivered right now; see /naira/networks |
 | 400 | `settle_limit`, `route_limit` | More than one order can carry to that network; split it |
-| 400 | `below_minimum` | Too small for that network or swap; `error` says the least that works |
+| 400 | `below_minimum` | Too small for that network, transfer or swap; `error` says the least that works |
 | 400 | `bad_address` | An address isn't a full, valid one on its network, or can't be paid there; `error` says which |
-| 400 | `unsupported_asset` | That coin can't be swapped on that network right now; see /swaps/assets |
+| 400 | `unsupported_asset` | That coin can't be sent or swapped on that network right now; see /transfers/assets or /swaps/assets |
 | 400 | `no_trustline` | The Stellar address must add the coin's trustline first |
 | 422 | `poor_price` | The swap would lose more than 15% of its value: too small, or a thin market |
 | 422 | `no_liquidity` | Nobody can fill a swap of that size right now; try less |
-| 400 | `route_unavailable` | USDC can't move between those chains right now (503 when a chain or Circle isn't answering); see /v1/bridge/routes |
+| 400 | `route_unavailable` | USDC can't move between those chains right now (503 when a chain or Circle isn't answering, also for transfers: retry shortly); see /v1/bridge/routes |
 | 400 | `bad_amount` | Fees would take more than a tenth of the transfer; `error` says the least to send |
-| 400 | `insufficient_balance` | The sender holds less than the amount; `error` says how much |
+| 400 | `insufficient_balance` | The sender holds less than the amount, or too little for the network fee; `error` says which |
 | 400 | `transaction_rejected` | The network would refuse the transaction; `error` says why |
 | 409 | `fee_above_limit` | Fees are above your `maxFee`: show the new price |
 | 409 | `not_ready` | Circle hasn't signed the transfer yet; try the claim again shortly |
@@ -632,6 +640,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 409 | `schedule_closed` | The schedule was already approved, cancelled or expired |
 | 403 | `not_shared` | The owner hasn't shared that account with your app |
 | 403 | `networks_not_shared` | The owner shared Stellar only; ask again with `networks: true` |
+| 503 | `chain_paused` | Klyro has paused that network for now |
 | 503 | `swaps_off` | Swaps aren't available on this deployment |
 | 422 or 503 | `bridge_refused`, `bridge_unavailable` | No route to that network right now; retry shortly, or pay an address on Stellar instead |
 | 400 | `customer_not_verified` | Verify the customer with POST /naira/customers first |

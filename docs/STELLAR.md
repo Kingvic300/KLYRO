@@ -35,7 +35,7 @@ browser ──passkey signs the payload──▶ /v1/stellar/submit ──paymas
 | Payments | Pay screen: scan, amount, passkey | Working (camera scan where the browser supports BarcodeDetector) |
 | | Payment links, request money, live status | Working; the amount and recipient are enforced at payment |
 | | Receipts | Public page per transaction hash |
-| | Recurring payments | A session key fixed to the payee and capped at the total; up to 30 days per schedule |
+| | Recurring payments | A session key fixed to the payee and capped at the total; up to 30 days per schedule. Each payment's hash is saved before it is sent, so one with no answer is checked on the chain, never blindly repeated. A late payment doesn't move the next ones |
 | | Status tracking | open, pending, paid, failed, expired (refunded is reserved) |
 | NIN | Checked by Linq when a wallet first buys or cashes out with naira | No account tiers or Klyro-side transfer limits; the account's own on-chain limits apply |
 | Portfolio | Net worth and 30-day history, allocation, P&L (from the average entry price you enter), spending insights, watchlist, plain-words activity search | Working |
