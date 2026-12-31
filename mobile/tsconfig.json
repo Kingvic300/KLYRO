@@ -24,6 +24,9 @@
       "@scure/*": [
         "./node_modules/@scure/*"
       ],
+      "@stellar/stellar-sdk/base": [
+        "./node_modules/@stellar/stellar-sdk/lib/esm/base/index"
+      ],
       "@stellar/*": [
         "./node_modules/@stellar/*"
       ]
