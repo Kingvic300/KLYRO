@@ -27,6 +27,7 @@ import { EmailController } from './controller/email.controller'
 import { EvmController, EvmLinkController, EvmWalletController, EvmWalletHomeController } from './controller/evm.controller'
 import { HealthController } from './controller/health.controller'
 import { OgController } from './controller/og.controller'
+import { AppLinksController } from './controller/app-links.controller'
 import { LegacyController } from './controller/legacy.controller'
 import { MarketController } from './controller/market.controller'
 import { MarketDataController } from './market-data/market-data.controller'
@@ -138,6 +139,7 @@ export class AppModule {
         controllers: [
         HealthController,
         OgController,
+        AppLinksController,
         LiveController,
         StellarController,
         StellarEmailController,

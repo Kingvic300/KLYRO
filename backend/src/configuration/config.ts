@@ -11,6 +11,12 @@ const csv = z.string().transform((s) => s.split(',').map((x) => x.trim()).filter
 const int = z.coerce.number().int().nonnegative()
 const big = z.string().regex(/^\d+$/).transform((s) => BigInt(s))
 
+/** The debug key that ships in every React Native template. */
+const PUBLIC_DEBUG_CERT = 'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C'
+
+/** What Android writes as the origin of a passkey signature: the signing certificate's hash, not a web address. iPhones write the domain. */
+export const androidOrigin = (cert: string) => `android:apk-key-hash:${Buffer.from(cert.replace(/:/g, ''), 'hex').toString('base64url')}`
+
 const Env = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().default(8787),
@@ -28,6 +34,15 @@ const Env = z.object({
    * New accounts always use WEBAUTHN_RP_ID. Remove an entry once nobody needs it.
    */
   WEBAUTHN_LEGACY_RP_IDS: csv.default([]),
+  /** The iPhone app allowed to use this domain's passkeys: TEAMID.bundle.id, comma-separated. Unset = no iPhone app. */
+  IOS_APP_IDS: csv.default([]).refine((ids) => ids.every((id) => /^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(id)), 'IOS_APP_IDS takes TEAMID.bundle.id, comma-separated'),
+  /** The Android app's package name. Needs ANDROID_CERT_SHA256 too. */
+  ANDROID_PACKAGE: z.string().regex(/^([A-Za-z]\w*\.)+[A-Za-z]\w*$/, 'ANDROID_PACKAGE takes a package name such as com.example.app').optional().or(z.literal('').transform(() => undefined)),
+  /**
+   * SHA-256 of each certificate that signs the Android app (AA:BB:…, comma-separated): Google Play's own, and the upload key
+   * for builds installed directly. Anyone holding one of these keys can ask for Klyro passkeys, so never a debug key.
+   */
+  ANDROID_CERT_SHA256: csv.default([]).transform((c) => c.map((x) => x.toUpperCase())).refine((c) => c.every((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x)), 'ANDROID_CERT_SHA256 takes SHA-256 fingerprints as AA:BB:…, comma-separated'),
   /** Trust X-Forwarded-For (only behind a proxy you control). */
   /** The hour (UTC) after which the daily summary goes to staff. */
   DIGEST_HOUR_UTC: int.min(0).max(23).default(7),
@@ -462,9 +477,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (e.BILLS_PROVIDER === 'linq' && (!e.LINQ_ENABLED || !e.LINQ_API_KEY)) throw new Error('BILLS_PROVIDER=linq needs LINQ_ENABLED=1 and LINQ_API_KEY')
   if (e.BILLS_PROVIDER === 'vtpass' && (!e.VTPASS_API_KEY || !e.VTPASS_SECRET_KEY || !e.VTPASS_PUBLIC_KEY)) throw new Error('BILLS_PROVIDER=vtpass needs VTPASS_API_KEY, VTPASS_SECRET_KEY and VTPASS_PUBLIC_KEY')
   if ((e.EMAIL_PROVIDER === 'resend' || e.EMAIL_PROVIDER === 'brevo') && !e.EMAIL_API_KEY) throw new Error(`EMAIL_PROVIDER=${e.EMAIL_PROVIDER} needs EMAIL_API_KEY`)
+  if (!e.ANDROID_PACKAGE !== !e.ANDROID_CERT_SHA256.length) throw new Error('ANDROID_PACKAGE and ANDROID_CERT_SHA256 go together: set both or neither')
+  if (e.NODE_ENV === 'production' && e.ANDROID_CERT_SHA256.includes(PUBLIC_DEBUG_CERT)) throw new Error('ANDROID_CERT_SHA256 holds the public React Native debug key, which anyone can sign with')
   // A serverless filesystem is read-only and per-instance: file-based guardian keys would be lost.
   if (e.SERVERLESS && e.GUARDIAN_SIGNER === 'local') throw new Error('GUARDIAN_SIGNER=local stores keys on disk, which serverless hosts lose. Use GUARDIAN_SIGNER=aws-kms or none.')
-  return { ...e, webauthnOrigins: e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS, rpIds: [e.WEBAUTHN_RP_ID, ...e.WEBAUTHN_LEGACY_RP_IDS.filter((r) => r !== e.WEBAUTHN_RP_ID)], networks }
+  return { ...e, webauthnOrigins: [...(e.WEBAUTHN_ORIGINS ?? e.CORS_ALLOWED_ORIGINS), ...e.ANDROID_CERT_SHA256.map(androidOrigin)], rpIds: [e.WEBAUTHN_RP_ID, ...e.WEBAUTHN_LEGACY_RP_IDS.filter((r) => r !== e.WEBAUTHN_RP_ID)], networks }
 }
 
 export type Config = ReturnType<typeof loadConfig>
