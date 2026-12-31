@@ -311,6 +311,50 @@ deposit.amount`, file: 'cash-out.ts' },
     ],
   },
   {
+    slug: 'transfers',
+    group: 'Send money',
+    title: 'Transfers',
+    intro: 'Send one coin on its own network, such as MON to MON.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'You say which coin, how much, who sends and who receives. Klyro checks it and returns an unsigned transaction. The sender’s own wallet signs it and pays the network fee. Klyro never holds the money and adds no fee.' },
+    { code: `const { transfer } = await klyro('POST', '/transfers', {
+  chain: 'monad',
+  asset: 'MON',
+  amount: '1.5',
+  sender: theirMonadAddress,
+  recipient: yourMonadAddress,
+})
+
+// In the browser, for an EVM network
+const { to, data, value, chainId } = transfer.tx   // switch the wallet to chainId first
+const hash = await ethereum.request({
+  method: 'eth_sendTransaction',
+  params: [{ from: transfer.sender, to, data, value: '0x' + BigInt(value).toString(16) }],
+})`, file: 'transfer.ts' },
+    { tone: 'warn', note: 'A transfer can’t be undone. Show the full recipient address and get a yes before anyone signs.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['GET /transfers/assets', '', 'Every coin and network.'],
+      ['POST /transfers', '{ chain, asset, amount, sender, recipient }', 'The unsigned transaction.'],
+      ['GET /transfers/:chain/:txHash', '', 'What a transaction did, and who received what.'],
+    ] },
+    { h: 'Check that you were paid' },
+    { code: `const { status } = await klyro('GET', \`/transfers/monad/\${hash}\`)
+
+const paid = status.state === 'confirmed' && status.final &&
+  status.received.some((r) => r.address === yourMonadAddress && r.asset === 'MON' && Number(r.amount) >= 1.5)`, file: 'check.ts' },
+    { note: 'Accept each hash once. Anyone can copy a hash from the chain, so give each order its own address, or have the payer prove the wallet is theirs.' },
+    { p: '`waiting` means the network does not show it yet. It is never proof that nothing was sent, so don’t send again because of it.' },
+    { h: 'Networks' },
+    { p: 'Monad, Base, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, BNB Chain, Injective, Solana, Sui and Stellar. Each has its own coin and USDC, and most have USDT.' },
+    { h: 'From a Klyro account' },
+    { p: 'A Klyro account can receive, but sends from the Klyro app or popup. A Klyro ID works as `recipient` if its owner takes payments on that network.' },
+    { h: 'Another coin or network' },
+    { p: 'Use a swap.' },
+    ],
+  },
+  {
     slug: 'swaps',
     group: 'Send money',
     title: 'Swaps',

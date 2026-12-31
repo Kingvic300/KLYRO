@@ -364,6 +364,26 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 - `usdcBridge`: USDC can be moved from there with `/v1/bridge`.
 - Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap.
 
+## Transfers (one coin, on its own network)
+
+Send MON to a MON wallet, USDT to a USDT wallet, and so on. Klyro checks the request and returns an unsigned transaction. The sender's own wallet signs it, sends it and pays the network fee. Klyro never holds the money and adds no fee. For a different coin or another network, use a swap.
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| GET /v1/connect/transfers/assets | | `{ items: [{ chain, chainName, asset, decimals, contract }] }`. `contract` is null for a network's own coin |
+| POST /v1/connect/transfers | `{ chain, asset, amount, sender, recipient }` | `{ transfer: { chain, chainName, asset, amount, sender, recipient, networkFee, opensAccount, tx } }` |
+| GET /v1/connect/transfers/:chain/:txHash | | `{ status: { chain, txHash, state, final, received: [{ address, asset, amount }] } }` |
+
+- Networks: monad, base, eth, arb, op, pol, avax, bsc, injective, sol, sui and stellar. Coins: each network's own, USDC, and USDT where it is listed.
+- `tx.kind` is `evm` (`{ chainId, to, data, value }`, for `eth_sendTransaction`), `solana` (base64, sign within about a minute), `sui` (JSON) or `stellar` (XDR, sign within 10 minutes).
+- Nothing is stored, so there is nothing to cancel: a transaction nobody signs never happens. A sent one can't be undone, so show the full `recipient` first.
+- `recipient` can be a Klyro ID, on Stellar and on any network where its owner takes payments from anyone. The answer has the address it stands for.
+- `sender` must be a wallet that can sign: a Klyro account (C...) sends from the Klyro app or popup. Its EVM, Solana and Sui accounts do too.
+- Refused before anyone signs: a balance that is too low, no coin for the network fee, a wrong or token-contract address, a Stellar account that doesn't exist, has no USDC trustline or needs a memo.
+- `networkFee` is an estimate, and null where the wallet works it out. `opensAccount: true` (Solana tokens): the sender also pays about 0.002 SOL to open the recipient's token account.
+- States: `waiting` (not seen yet; never proof that it was not sent, so don't send again because of it), `confirmed`, `failed`.
+- **Checking that you were paid.** The person sends to your address and gives you the hash. Accept it when `state` is `confirmed`, `final` is true, and `received` has your address, the right `asset` and at least the amount. Accept each hash once, and give each order its own address or ask the payer to prove the sending wallet is theirs: anyone can copy a hash from the chain. Only listed coins count, so a fake token named USDC is left out. Coins sent on by a contract (some smart wallets) are not shown for a network's own coin on EVM.
+
 ## Swaps (any coin to any coin, across networks)
 
 Your user pays a one-time deposit address from any wallet; the coin they want arrives at the address you give. The swap network (NEAR Intents) prices its own cost into the quote. To an outside wallet, Klyro never holds the money and adds no fee. To a Klyro account, Klyro receives the USDC and credits it seconds later, for a small fee (below).
@@ -645,7 +665,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-30): `GET /networks`, `GET /accounts/:address/networks` (with the owner's consent), and a Klyro ID as `to.address` of a swap on any network where its owner takes payments from anyone. Nothing that worked before changes.
+- Latest (2026-12-31): transfers of one coin on its own network, such as MON to MON (`GET /transfers/assets`, `POST /transfers`, `GET /transfers/:chain/:txHash`). Nothing that worked before changes.
+- 2026-12-30: `GET /networks`, `GET /accounts/:address/networks` (with the owner's consent), and a Klyro ID as `to.address` of a swap on any network where its owner takes payments from anyone. Nothing that worked before changes.
 - 2026-12-28: webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
 - 2026-12-28: a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.
 - 2026-12-28: repeating the key of a naira payout that expired unpaid answers `409 payout_expired` instead of the old payout. The console has a Problems tab with the calls that failed and why.

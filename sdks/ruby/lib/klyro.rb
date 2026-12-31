@@ -124,6 +124,21 @@ module Klyro
       request('GET', '/v1/connect/networks')
     end
 
+    # Every coin that can be sent on its own network now.
+    def transfer_assets
+      request('GET', '/v1/connect/transfers/assets')
+    end
+
+    # An unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`.
+    def create_transfer(body)
+      request('POST', '/v1/connect/transfers', body: body)
+    end
+
+    # What a transaction did: its `state`, whether it is `final`, and who `received` what.
+    def get_transfer(chain, hash)
+      request('GET', "/v1/connect/transfers/#{seg(chain)}/#{seg(hash)}")
+    end
+
     # Every coin that can be swapped now.
     def swap_assets
       request('GET', '/v1/connect/swaps/assets')

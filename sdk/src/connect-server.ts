@@ -100,6 +100,31 @@ export interface SwapQuote {
   /** How long it usually takes in all. Show this one. */
   likelySecs: number
 }
+/** One coin on its own network. The sender's wallet signs and sends `tx`. */
+export interface CoinTransfer {
+  chain: string
+  chainName: string
+  asset: string
+  amount: string
+  sender: string
+  /** The address that is paid; a Klyro ID is shown as the address it stands for. */
+  recipient: string
+  /** About what the network takes from the sender. Null where the wallet works it out. */
+  networkFee: { asset: string; amount: string } | null
+  /** Solana tokens: the sender also pays about 0.002 SOL to open the recipient's token account. */
+  opensAccount: boolean
+  tx: { kind: 'evm'; chainId: number; to: string; data: string; value: string } | { kind: 'solana'; transaction: string; lastValidBlockHeight: number } | { kind: 'sui'; json: string } | { kind: 'stellar'; xdr: string; networkPassphrase: string }
+}
+export interface CoinTransferStatus {
+  chain: string
+  txHash: string
+  /** `waiting`: not seen yet. Never proof that nothing was sent. */
+  state: 'waiting' | 'confirmed' | 'failed'
+  final: boolean
+  /** What each address gained, in the coins `transferAssets` lists. */
+  received: { address: string; asset: string; amount: string }[]
+}
+
 export interface Swap {
   id: string
   customerRef: string | null
@@ -329,6 +354,20 @@ export class KlyroServer {
   /** Every network Klyro runs, and what each can do here now. `chain` is what swaps and naira calls take. */
   async networks() {
     return (await this.req<{ items: KlyroNetwork[] }>('GET', '/v1/connect/networks')).items
+  }
+
+  /* ------------------------------------------------ transfers */
+  /** Every coin that can be sent on its own network. `contract` is null for the network's own coin. */
+  async transferAssets() {
+    return (await this.req<{ items: { chain: string; chainName: string; asset: string; decimals: number; contract: string | null }[] }>('GET', '/v1/connect/transfers/assets')).items
+  }
+  /** An unsigned transfer, such as MON to MON. Klyro sends nothing: the sender's wallet signs `tx` and pays the network fee. */
+  async createTransfer(t: { chain: string; asset: string; amount: string; sender: string; recipient: string }) {
+    return (await this.req<{ transfer: CoinTransfer }>('POST', '/v1/connect/transfers', t)).transfer
+  }
+  /** What a transaction did and who it paid. */
+  async getTransfer(chain: string, txHash: string) {
+    return (await this.req<{ status: CoinTransferStatus }>('GET', `/v1/connect/transfers/${encodeURIComponent(chain)}/${encodeURIComponent(txHash)}`)).status
   }
 
   /* ------------------------------------------------ swaps */

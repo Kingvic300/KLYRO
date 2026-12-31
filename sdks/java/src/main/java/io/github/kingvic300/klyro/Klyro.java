@@ -191,6 +191,21 @@ public final class Klyro {
         return request("GET", "/v1/connect/networks", null, null);
     }
 
+    /** Every coin that can be sent on its own network now. */
+    public JsonObject transferAssets() {
+        return request("GET", "/v1/connect/transfers/assets", null, null);
+    }
+
+    /** An unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`. */
+    public JsonObject createTransfer(Map<String, ?> body) {
+        return request("POST", "/v1/connect/transfers", null, body);
+    }
+
+    /** What a transaction did: its `state`, whether it is `final`, and who `received` what. */
+    public JsonObject getTransfer(String chain, String hash) {
+        return request("GET", "/v1/connect/transfers/" + seg(chain) + "/" + seg(hash), null, null);
+    }
+
     /** Every coin that can be swapped now. */
     public JsonObject swapAssets() {
         return request("GET", "/v1/connect/swaps/assets", null, null);

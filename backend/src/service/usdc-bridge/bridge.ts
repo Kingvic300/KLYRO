@@ -111,7 +111,7 @@ async function circleFee(ctx: Ctx, from: End, to: End, finality: number, opensAc
   return { delivery: circleDelivers(to) ? BigInt(high!) : 0n, speedBps: finality === FINALITY.fast ? row.minimumFee : 0 }
 }
 
-async function jsonRpc<T>(ctx: Ctx, url: string, name: string, method: string, params: unknown[]): Promise<T> {
+export async function jsonRpc<T>(ctx: Ctx, url: string, name: string, method: string, params: unknown[]): Promise<T> {
   const r = await ctx.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(10_000) }).catch(() => null)
   const j = (await r?.json().catch(() => null)) as { result?: T; error?: unknown } | null
   if (!r?.ok || !j || j.error || j.result === undefined) throw unavailable(`${name} is not answering. Try again shortly.`, 'route_unavailable')
@@ -196,7 +196,7 @@ const i128 = (v: bigint) => nativeToScVal(v, { type: 'i128' })
 const u32 = (v: number) => nativeToScVal(v, { type: 'u32' })
 
 /** One unsigned Soroban call from a regular Stellar account, simulated so a wallet is never asked to sign one that fails. */
-async function stellarCall(ctx: Ctx, source: string, contract: string, fn: string, args: xdr.ScVal[], id: BridgeStep['id'], description: string): Promise<BridgeStep> {
+export async function stellarCall(ctx: Ctx, source: string, contract: string, fn: string, args: xdr.ScVal[], id: BridgeStep['id'], description: string): Promise<BridgeStep> {
   const n = stellarNet(ctx)!
   const s = server(n)
   const account = await s.getAccount(source).catch(() => null)
@@ -222,11 +222,11 @@ interface Burn {
 }
 type Short = (held: bigint) => ApiError
 const refused = (chain: string, why: string) => new ApiError(400, 'transaction_rejected', `${chain} would refuse this. ${why}`)
-const solana = <T>(ctx: Ctx, method: string, params: unknown[]) => jsonRpc<T>(ctx, ctx.cfg.NAME_RPC_URL, 'Solana', method, params)
-const latestBlockhash = async (ctx: Ctx) => (await solana<{ value: { blockhash: string; lastValidBlockHeight: number } }>(ctx, 'getLatestBlockhash', [{ commitment: 'confirmed' }])).value
+export const solana = <T>(ctx: Ctx, method: string, params: unknown[]) => jsonRpc<T>(ctx, ctx.cfg.NAME_RPC_URL, 'Solana', method, params)
+export const latestBlockhash = async (ctx: Ctx) => (await solana<{ value: { blockhash: string; lastValidBlockHeight: number } }>(ctx, 'getLatestBlockhash', [{ commitment: 'confirmed' }])).value
 
 /** Runs a Solana transaction without its signatures, and says what the network would. */
-async function solanaTx(ctx: Ctx, tx: ReturnType<typeof solanaBurn>, id: BridgeStep['id']): Promise<BridgeStep['tx']> {
+export async function solanaTx(ctx: Ctx, tx: ReturnType<typeof solanaBurn>, id: BridgeStep['id']): Promise<BridgeStep['tx']> {
   const transaction = tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')
   const { value } = await solana<{ value: { err: unknown; logs: string[] | null } }>(ctx, 'simulateTransaction', [transaction, { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' }])
   if (value.err) {
@@ -238,7 +238,7 @@ async function solanaTx(ctx: Ctx, tx: ReturnType<typeof solanaBurn>, id: BridgeS
   return { kind: 'solana', transaction, lastValidBlockHeight: tx.lastValidBlockHeight! }
 }
 
-const solanaWallet = (a: string, who: string) => {
+export const solanaWallet = (a: string, who: string) => {
   try {
     const k = new PublicKey(a)
     if (PublicKey.isOnCurve(k.toBytes())) return k
@@ -256,7 +256,7 @@ async function fromSolana(ctx: Ctx, sender: string, b: Burn, short: Short) {
 }
 
 /** Resolved against a node, so the wallet gets object versions and a gas budget, and one that would fail is refused here. */
-async function suiTx(ctx: Ctx, tx: ReturnType<typeof suiBurn>, id: BridgeStep['id']): Promise<BridgeStep['tx']> {
+export async function suiTx(ctx: Ctx, tx: ReturnType<typeof suiBurn>, id: BridgeStep['id']): Promise<BridgeStep['tx']> {
   try {
     await tx.build({ client: suiClient() })
     return { kind: 'sui', json: await tx.toJSON({ client: suiClient() }) }

@@ -132,6 +132,24 @@ final class Klyro
         return $this->request('GET', '/v1/connect/networks');
     }
 
+    /** Every coin that can be sent on its own network now. */
+    public function transferAssets(): array
+    {
+        return $this->request('GET', '/v1/connect/transfers/assets');
+    }
+
+    /** An unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`. */
+    public function createTransfer(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/transfers', [], $body);
+    }
+
+    /** What a transaction did: its `state`, whether it is `final`, and who `received` what. */
+    public function getTransfer(string $chain, string $hash): array
+    {
+        return $this->request('GET', '/v1/connect/transfers/' . rawurlencode($chain) . '/' . rawurlencode($hash));
+    }
+
     /** Every coin that can be swapped now. */
     public function swapAssets(): array
     {

@@ -130,6 +130,26 @@ export class ConnectController {
     return this.svc.getNetworks(devApp)
   }
 
+  @Get('transfers/assets')
+  @UseGuards(ConnectKeyGuard)
+  getTransferAssets() {
+    return this.svc.getTransferAssets()
+  }
+
+  /** One coin on its own network: an unsigned transaction for the sender's own wallet. */
+  @Post('transfers')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postTransfers(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postTransfers(devApp, body)
+  }
+
+  @Get('transfers/:chain/:txHash')
+  @UseGuards(ConnectKeyGuard)
+  getTransfer(@Param('chain') chain: string, @Param('txHash') txHash: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getTransfer(devApp, chain, txHash)
+  }
+
   @Get('swaps/assets')
   @UseGuards(ConnectKeyGuard)
   getSwapAssets() {

@@ -112,6 +112,18 @@ class Klyro:
         """Every network Klyro runs, and what each can do now."""
         return self.request('GET', '/v1/connect/networks')
 
+    def transfer_assets(self) -> dict:
+        """Every coin that can be sent on its own network now."""
+        return self.request('GET', '/v1/connect/transfers/assets')
+
+    def create_transfer(self, body: dict) -> dict:
+        """An unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`."""
+        return self.request('POST', '/v1/connect/transfers', body=body)
+
+    def get_transfer(self, chain: str, hash: str) -> dict:
+        """What a transaction did: its `state`, whether it is `final`, and who `received` what."""
+        return self.request('GET', f'/v1/connect/transfers/{_seg(chain)}/{_seg(hash)}')
+
     def swap_assets(self) -> dict:
         """Every coin that can be swapped now."""
         return self.request('GET', '/v1/connect/swaps/assets')

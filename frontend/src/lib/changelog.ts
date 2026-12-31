@@ -26,6 +26,13 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2026-12-31',
+    items: [
+      { kind: 'added', title: 'Send a coin on its own network', body: 'POST /transfers sends one coin from wallet to wallet, such as MON to MON or USDT to USDT, on 12 networks. Klyro checks it and returns an unsigned transaction; the sender’s own wallet signs, sends and pays the network fee. Klyro adds no fee. GET /transfers/:chain/:txHash says who received what, so you can also check that you were paid. GET /transfers/assets lists the coins.' },
+      app('fixed', 'Scheduled payments keep their day', 'A scheduled payment that goes out late no longer moves the ones after it. If Stellar does not answer, Klyro checks whether the payment went out before it tries again, so it can’t be paid twice. A schedule that made its last payment now says Finished.'),
+    ],
+  },
+  {
     date: '2026-12-30',
     items: [
       app('added', 'Send picks where the money comes from', 'Type an amount and Klyro pays it from the right place: dollars already on that network first, or the cheapest single balance that covers it. You see which one, the fee and the least that arrives before you approve, and Change lets you pick another. On a phone, that includes your USDC and USDT on Solana. If your dollars are spread out and no one network has enough, it says the most you can send at once.', { line: 'Send now picks where the money comes from', to: '/app/pay' }),

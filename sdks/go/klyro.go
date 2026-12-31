@@ -184,6 +184,21 @@ func (c *Client) Networks(ctx context.Context) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/networks", nil, nil)
 }
 
+// TransferAssets: every coin that can be sent on its own network now.
+func (c *Client) TransferAssets(ctx context.Context) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/transfers/assets", nil, nil)
+}
+
+// CreateTransfer: an unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`.
+func (c *Client) CreateTransfer(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/transfers", nil, body)
+}
+
+// GetTransfer: what a transaction did: its `state`, whether it is `final`, and who `received` what.
+func (c *Client) GetTransfer(ctx context.Context, chain string, hash string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/transfers/"+url.PathEscape(chain)+"/"+url.PathEscape(hash), nil, nil)
+}
+
 // SwapAssets: every coin that can be swapped now.
 func (c *Client) SwapAssets(ctx context.Context) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/swaps/assets", nil, nil)

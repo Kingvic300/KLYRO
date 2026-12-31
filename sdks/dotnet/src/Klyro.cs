@@ -128,6 +128,18 @@ public sealed class KlyroClient
     public Task<JsonObject> NetworksAsync(CancellationToken cancel = default) =>
         RequestAsync("GET", "/v1/connect/networks", null, null, cancel);
 
+    /// <summary>Every coin that can be sent on its own network now.</summary>
+    public Task<JsonObject> TransferAssetsAsync(CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/transfers/assets", null, null, cancel);
+
+    /// <summary>An unsigned transfer of one coin on its own network, for the sender to sign and send: `chain`, `asset`, `amount`, `sender`, `recipient`.</summary>
+    public Task<JsonObject> CreateTransferAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/transfers", null, body, cancel);
+
+    /// <summary>What a transaction did: its `state`, whether it is `final`, and who `received` what.</summary>
+    public Task<JsonObject> GetTransferAsync(string chain, string hash, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/transfers/{Seg(chain)}/{Seg(hash)}", null, null, cancel);
+
     /// <summary>Every coin that can be swapped now.</summary>
     public Task<JsonObject> SwapAssetsAsync(CancellationToken cancel = default) =>
         RequestAsync("GET", "/v1/connect/swaps/assets", null, null, cancel);

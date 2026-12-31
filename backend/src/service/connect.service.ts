@@ -16,6 +16,7 @@ import { stellarNet } from './stellar/net'
 import { refuseExpired } from './connect/problems'
 import { appOrders, destination, settleChoice, settleField, settleNetworks, settleQuote, settleRequired, stellarRecipient } from './connect/naira-settle'
 import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
+import { prepareTransfer, transferAssets, transferField, transferStatus } from './connect/transfers'
 import { cancelBill, getBill, listBills, openBill } from './connect/bills'
 import { cancelSchedule, getSchedule, listSchedules, openSchedule, scheduleField, scheduleTerms } from './connect/schedules'
 import { sharedBalance, sharedHistory } from './connect/shared'
@@ -187,6 +188,23 @@ export class ConnectService {
   async getNetworks(devApp: DevApp) {
     await rateLimit(this.ctx.redis, `cn:${devApp.id}`, 600, 3600)
     return { items: await appNetworks(this.ctx) }
+  }
+
+  getTransferAssets() {
+    return { items: transferAssets(this.ctx) }
+  }
+
+  /** An unsigned transfer of one coin on its own network. Nothing is stored or sent. */
+  async postTransfers(devApp: DevApp, body: Reader) {
+    await rateLimit(this.ctx.redis, `ctr:${devApp.id}`, 1200, 3600)
+    const transfer = await prepareTransfer(this.ctx, body(transferField))
+    await meter(this.ctx, devApp.id, 'transfer')
+    return { transfer }
+  }
+
+  async getTransfer(devApp: DevApp, chain: string, txHash: string) {
+    await rateLimit(this.ctx.redis, `cts:${devApp.id}`, 6000, 3600)
+    return { status: await transferStatus(this.ctx, chain.toLowerCase(), txHash) }
   }
 
   async getSwapAssets() {
