@@ -157,6 +157,10 @@ async function settle(ctx: Ctx, kind: string, id: string, f: 'sent' | 'dead', ha
     }
     await q(`update account_activations set status = 'refunded', refund_tx = $2, updated_at = now() where id = $1`, [id, tx])
     await q('update payouts set done = true where key = $1', [`activation-refund:${id}`])
+  } else if (kind === 'recurring') {
+    if (f === 'sent') await (await import('./recurring')).recurringPaid(ctx, id, hash)
+    // It never went out: due again now, unless it was stopped while Klyro was checking.
+    else await q('update stellar_recurring set last_error = null, next_at = now() where id = $1 and active', [id])
   } else if (kind === 'gno-desk') {
     const desk = await import('../gno-desk.service')
     await (f === 'sent' ? desk.usdcPaid(ctx, id, hash) : desk.usdcNotPaid(ctx, id))

@@ -155,7 +155,7 @@ function Inner() {
                     {r.label ?? short(r.to)}, {money(r.amount, r.asset)}
                   </p>
                   <p className="text-xs text-dim">
-                    {r.active ? `Next ${until(new Date(r.nextAt).getTime())}, ${r.runs} paid` : `Stopped, ${r.runs} paid`}
+                    {r.active ? `Next ${until(new Date(r.nextAt).getTime())}, ${r.runs} paid` : `${r.runs && r.nextAt >= r.endsAt ? 'Finished' : 'Stopped'}, ${r.runs} paid`}
                     {r.lastError && <span className="text-bad">, {r.lastError}</span>}
                   </p>
                 </div>
