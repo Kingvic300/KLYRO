@@ -87,7 +87,9 @@ describe('asking to be paid', () => {
     expect([again.status, again.json.replayed, again.json.receive.id]).toEqual([200, true, first.json.receive.id])
     const code = async (over: Record<string, unknown>) => (await call('POST', '/receives', ask(over))).json.code
     expect(await code({ asset: 'DOGE' })).toBe('unsupported_asset')
-    expect(await code({ address: 'nope' })).toBe('bad_address')
+    expect(await code({ address: SHOP.slice(0, -1) })).toBe('bad_address')
+    // A bare word is read as a Klyro ID, and nobody has this one.
+    expect(await code({ address: 'nope' })).toBe('not_found')
     expect(await code({ payer: SHOP })).toBe('bad_address')
     expect((await call('POST', '/receives', ask({ amount: '0' }))).status).toBe(400)
     expect((await call('GET', `/receives/${first.json.receive.id}`, undefined, KEY2)).status).toBe(404)
