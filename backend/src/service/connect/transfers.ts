@@ -28,9 +28,9 @@ import { checkAddress } from './naira-settle'
 import { toKlyroId } from './networks'
 import { checkSide, type Coin } from './swaps'
 
-/** `token` is null for the network's own coin. */
+/** `contract` is null for the network's own coin. */
 interface Token {
-  token: string | null
+  contract: string | null
   decimals: number
 }
 interface Net {
@@ -38,10 +38,10 @@ interface Net {
   evm?: { chainId: number; rpc: string }
   assets: Record<string, Token>
 }
-const own = (decimals: number): Token => ({ token: null, decimals })
+const own = (decimals: number): Token => ({ contract: null, decimals })
 const evm = (id: keyof typeof BRIDGE_CHAINS, coin: string, usdt?: string, rpc?: string): Net => {
   const c = BRIDGE_CHAINS[id]
-  return { name: c.name, evm: { chainId: c.chainId, rpc: rpc ?? c.rpcUrl }, assets: { [coin]: own(18), USDC: { token: c.usdcAddress, decimals: 6 }, ...(usdt ? { USDT: { token: usdt, decimals: 6 } } : {}) } }
+  return { name: c.name, evm: { chainId: c.chainId, rpc: rpc ?? c.rpcUrl }, assets: { [coin]: own(18), USDC: { contract: c.usdcAddress, decimals: 6 }, ...(usdt ? { USDT: { contract: usdt, decimals: 6 } } : {}) } }
 }
 const SUI_COIN = '0x2::sui::SUI'
 /**
@@ -58,11 +58,11 @@ const NETS: Record<string, Net> = {
   pol: evm('polygon', 'POL', '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', 'https://1rpc.io/matic'),
   avax: evm('avalanche', 'AVAX', '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7'),
   // Both dollars have 18 decimals on BNB Chain.
-  bsc: { name: 'BNB Chain', evm: { chainId: 56, rpc: 'https://bsc-dataseed.bnbchain.org' }, assets: { BNB: own(18), USDC: { token: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 }, USDT: { token: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 } } },
+  bsc: { name: 'BNB Chain', evm: { chainId: 56, rpc: 'https://bsc-dataseed.bnbchain.org' }, assets: { BNB: own(18), USDC: { contract: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 }, USDT: { contract: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 } } },
   injective: evm('injective', 'INJ'),
-  sol: { name: 'Solana', assets: { SOL: own(9), USDC: { token: SOL_USDC, decimals: 6 }, USDT: { token: SOL_USDT, decimals: 6 } } },
-  sui: { name: 'Sui', assets: { SUI: { token: SUI_COIN, decimals: 9 }, USDC: { token: SUI_USDC_TYPE, decimals: 6 } } },
-  stellar: { name: 'Stellar', assets: { XLM: own(7), USDC: { token: null, decimals: 7 } } },
+  sol: { name: 'Solana', assets: { SOL: own(9), USDC: { contract: SOL_USDC, decimals: 6 }, USDT: { contract: SOL_USDT, decimals: 6 } } },
+  sui: { name: 'Sui', assets: { SUI: { contract: SUI_COIN, decimals: 9 }, USDC: { contract: SUI_USDC_TYPE, decimals: 6 } } },
+  stellar: { name: 'Stellar', assets: { XLM: own(7), USDC: { contract: null, decimals: 7 } } },
 }
 
 const address = z.string().max(200).transform((v) => cleanAddress(v))
@@ -109,7 +109,7 @@ function mainnet(ctx: Ctx): StellarDeployment {
 }
 export function transferAssets(ctx: Ctx) {
   mainnet(ctx)
-  return Object.entries(NETS).flatMap(([chain, n]) => Object.entries(n.assets).map(([asset, a]) => ({ chain, chainName: n.name, asset, decimals: a.decimals, contract: chain === 'stellar' && asset === 'USDC' ? `USDC:${stellarNet(ctx)!.usdcIssuer}` : a.token })))
+  return Object.entries(NETS).flatMap(([chain, n]) => Object.entries(n.assets).map(([asset, a]) => ({ chain, chainName: n.name, asset, decimals: a.decimals, contract: chain === 'stellar' && asset === 'USDC' ? `USDC:${stellarNet(ctx)!.usdcIssuer}` : a.contract })))
 }
 const netOf = (chain: string): Net => {
   if (!Object.hasOwn(NETS, chain)) throw new ApiError(400, 'unsupported_asset', `Transfers don't run on "${chain}". GET /v1/connect/transfers/assets lists where they do.`)
@@ -154,7 +154,7 @@ async function fromEvm(ctx: Ctx, { chain, asset, units, a, n, ...i }: Args): Pro
   checkAddress(rules, i.recipient, 'recipient')
   const [sender, recipient] = [getAddress(i.sender), getAddress(i.recipient)]
   differ(sender, recipient)
-  if (Object.values(n.assets).some((x) => x.token?.toLowerCase() === recipient.toLowerCase())) throw new ApiError(400, 'bad_address', "recipient is a token's own contract. Money sent there is lost.")
+  if (Object.values(n.assets).some((x) => x.contract?.toLowerCase() === recipient.toLowerCase())) throw new ApiError(400, 'bad_address', "recipient is a token's own contract. Money sent there is lost.")
   const rpc = <T>(method: string, params: unknown[]) => jsonRpc<T>(ctx, n.evm!.rpc, n.name, method, params)
   const num = (v: string) => {
     // An empty answer is a network without that token, never a balance of zero.
@@ -163,12 +163,12 @@ async function fromEvm(ctx: Ctx, { chain, asset, units, a, n, ...i }: Args): Pro
   }
   const [coins, held, price] = await Promise.all([
     rpc<string>('eth_getBalance', [sender, 'latest']).then(num),
-    a.token ? rpc<string>('eth_call', [{ to: a.token, data: encodeFunctionData({ abi: ERC20, functionName: 'balanceOf', args: [sender] }) }, 'latest']).then(num) : null,
+    a.contract ? rpc<string>('eth_call', [{ to: a.contract, data: encodeFunctionData({ abi: ERC20, functionName: 'balanceOf', args: [sender] }) }, 'latest']).then(num) : null,
     rpc<string>('eth_gasPrice', []).then(num),
   ])
   if ((held ?? coins) < units) throw short(held ?? coins, a, asset, n.name)
-  const call = a.token ? { to: getAddress(a.token), data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [recipient, units] }), value: 0n } : { to: recipient, data: '0x' as Hex, value: units }
-  const coin = Object.keys(n.assets).find((k) => !n.assets[k].token)!
+  const call = a.contract ? { to: getAddress(a.contract), data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [recipient, units] }), value: 0n } : { to: recipient, data: '0x' as Hex, value: units }
+  const coin = Object.keys(n.assets).find((k) => !n.assets[k].contract)!
   const needGas = () => new ApiError(400, 'insufficient_balance', `The sender needs a little more ${coin} on ${n.name} for the network fee.`)
   if (coins <= call.value) throw needGas()
   // Asked by hand: a refusal here is about this transfer, not about the network being down.
@@ -195,20 +195,20 @@ type SolInfo = { lamports: number; owner: string; data: [string, string] } | nul
 async function fromSolana(ctx: Ctx, { asset, units, a, n, ...i }: Args): Promise<Built> {
   const [from, to] = [solanaWallet(i.sender, 'sender'), solanaWallet(i.recipient, 'recipient')]
   differ(from.toBase58(), to.toBase58())
-  const accounts = a.token ? [tokenAccountOf(from.toBase58(), a.token), tokenAccountOf(to.toBase58(), a.token)] : []
+  const accounts = a.contract ? [tokenAccountOf(from.toBase58(), a.contract), tokenAccountOf(to.toBase58(), a.contract)] : []
   const [{ value }, hash] = await Promise.all([solana<{ value: SolInfo[] }>(ctx, 'getMultipleAccounts', [[from.toBase58(), to.toBase58(), ...accounts.map(String)], { encoding: 'base64', commitment: 'confirmed' }]), latestBlockhash(ctx)])
   if (!Array.isArray(value) || value.length !== 2 + accounts.length) throw unavailable('Solana is not answering. Try again shortly.', 'route_unavailable')
   const [me, them, mine, theirs] = value
   if (them && them.owner !== SystemProgram.programId.toBase58()) throw new ApiError(400, 'bad_address', "recipient is a token or program account. Give the wallet's own Solana address.")
   // The balance is the u64 at byte 64 of a token account.
-  const held = a.token ? (mine ? Buffer.from(mine.data[0], 'base64').readBigUInt64LE(64) : 0n) : BigInt(me?.lamports ?? 0)
+  const held = a.contract ? (mine ? Buffer.from(mine.data[0], 'base64').readBigUInt64LE(64) : 0n) : BigInt(me?.lamports ?? 0)
   if (held < units) throw short(held, a, asset, n.name)
   const tx = new SolTransaction({ feePayer: from, ...hash }).add(ComputeBudgetProgram.setComputeUnitLimit({ units: 60_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }))
-  if (!a.token) {
+  if (!a.contract) {
     if (!them && units < SOL_RENT) throw new ApiError(400, 'below_minimum', 'A new Solana address must receive at least 0.00089088 SOL.')
     tx.add(SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports: units }))
   } else {
-    const [src, dst, mint] = [new PublicKey(accounts[0]), new PublicKey(accounts[1]), new PublicKey(a.token)]
+    const [src, dst, mint] = [new PublicKey(accounts[0]), new PublicKey(accounts[1]), new PublicKey(a.contract)]
     const key = (pubkey: PublicKey, isSigner = false, isWritable = false) => ({ pubkey, isSigner, isWritable })
     // Opens the recipient's account for this token if it is not there; does nothing if it is.
     if (!theirs) tx.add(new TransactionInstruction({ programId: ATA_PROGRAM, keys: [key(from, true, true), key(dst, false, true), key(to), key(mint), key(SystemProgram.programId), key(TOKEN_PROGRAM)], data: Buffer.from([1]) }))
@@ -219,7 +219,7 @@ async function fromSolana(ctx: Ctx, { asset, units, a, n, ...i }: Args): Promise
     tx.add(new TransactionInstruction({ programId: TOKEN_PROGRAM, keys: [key(src, false, true), key(mint), key(dst, false, true), key(from, true)], data }))
   }
   // 5,000 lamports for the signature and 6,000 for priority (60,000 units at 0.1 each).
-  return { sender: from.toBase58(), recipient: to.toBase58(), opensAccount: !!a.token && !theirs, networkFee: { asset: 'SOL', amount: '0.000011' }, tx: (await solanaTx(ctx, tx, 'burn')) as TransferTx }
+  return { sender: from.toBase58(), recipient: to.toBase58(), opensAccount: !!a.contract && !theirs, networkFee: { asset: 'SOL', amount: '0.000011' }, tx: (await solanaTx(ctx, tx, 'burn')) as TransferTx }
 }
 
 async function fromSui(ctx: Ctx, { asset, units, a, n, ...i }: Args): Promise<Built> {
@@ -227,13 +227,13 @@ async function fromSui(ctx: Ctx, { asset, units, a, n, ...i }: Args): Promise<Bu
   checkAddress('sui', i.recipient, 'recipient')
   const [sender, recipient] = [i.sender.toLowerCase(), i.recipient.toLowerCase()]
   differ(sender, recipient)
-  const r = await suiClient().core.getBalance({ owner: sender, coinType: a.token! }).catch(() => null)
+  const r = await suiClient().core.getBalance({ owner: sender, coinType: a.contract! }).catch(() => null)
   if (!r) throw unavailable('Sui is not answering. Try again shortly.', 'route_unavailable')
   const held = BigInt(r.balance.balance)
   if (held < units) throw short(held, a, asset, n.name)
   const tx = new SuiTransaction()
   tx.setSender(sender)
-  tx.transferObjects([a.token === SUI_COIN ? tx.splitCoins(tx.gas, [units])[0] : tx.add(coinWithBalance({ type: a.token!, balance: units, useGasCoin: false }))], recipient)
+  tx.transferObjects([a.contract === SUI_COIN ? tx.splitCoins(tx.gas, [units])[0] : tx.add(coinWithBalance({ type: a.contract!, balance: units, useGasCoin: false }))], recipient)
   return { sender, recipient, tx: (await suiTx(ctx, tx, 'burn')) as TransferTx }
 }
 
@@ -293,7 +293,7 @@ export async function transferStatus(ctx: Ctx, chain: string, txHash: string): P
   })
   return { chain, txHash, state: seen.state, final: seen.final, received: seen.state === 'confirmed' ? received : [] }
 }
-const assetOf = (n: Net, token: string) => Object.keys(n.assets).find((k) => n.assets[k].token?.toLowerCase() === token.toLowerCase())
+const assetOf = (n: Net, token: string) => Object.keys(n.assets).find((k) => n.assets[k].contract?.toLowerCase() === token.toLowerCase())
 
 async function seenEvm(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> {
   const rpc = <T>(method: string, params: unknown[]) => jsonRpc<T>(ctx, n.evm!.rpc, n.name, method, params)
@@ -301,7 +301,7 @@ async function seenEvm(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> {
   const [r, t, last] = await Promise.all([rpc<Receipt>('eth_getTransactionReceipt', [hash]), rpc<{ from: string; to: string | null; value: string } | null>('eth_getTransactionByHash', [hash]), rpc<{ number: string } | null>('eth_getBlockByNumber', ['finalized', false])])
   if (!r || !t) return null
   const moved: Moved = new Map()
-  const coin = Object.keys(n.assets).find((k) => !n.assets[k].token)!
+  const coin = Object.keys(n.assets).find((k) => !n.assets[k].contract)!
   if (t.to) {
     add(moved, getAddress(t.from), coin, -BigInt(t.value))
     add(moved, getAddress(t.to), coin, BigInt(t.value))
@@ -344,7 +344,7 @@ async function seenSui(n: Net, digest: string): Promise<Seen | null> {
   const moved: Moved = new Map()
   const plain = (v: string) => v.replace(/^0x0*/, '0x').toLowerCase()
   for (const b of t.balanceChanges) {
-    const asset = Object.keys(n.assets).find((k) => plain(n.assets[k].token!) === plain(b.coinType))
+    const asset = Object.keys(n.assets).find((k) => plain(n.assets[k].contract!) === plain(b.coinType))
     if (asset) add(moved, b.address, asset, BigInt(b.amount))
   }
   return { state: t.status.success ? 'confirmed' : 'failed', final: t.checkpoint !== null, moved }
