@@ -30,6 +30,7 @@ import { gnoBridgeTick } from './gno-bridge.service'
 import { gnoDeskTick } from './gno-desk.service'
 import { providerStatusTick } from './provider-status'
 import { bridgeInTick, routesTick } from './stellar/bridge-in'
+import { receivesTick } from './connect/receives'
 import { swapsTick } from './connect/swaps'
 import { digestTick } from './admin/digest'
 import { stuckTick } from './admin/stuck'
@@ -43,7 +44,7 @@ export const cleanupTick = (ctx: Ctx) =>
 /** One pass of every worker, for hosts without background processes (GET /v1/cron/tick). */
 export async function tickAll(ctx: Ctx) {
   const out: Record<string, string> = {}
-  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['unpaid-payouts', unpaidTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['injective-in', injectiveInTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
+  for (const [name, fn] of [['relay', relayTick], ['gno-bridge', gnoBridgeTick], ['gno-desk', gnoDeskTick], ['recovery', recoveryTick], ['notify', notifyTick], ['indexer', indexTick], ['recurring', recurringTick], ['automations', automationTick], ['night-guard', nightTick], ['receipts', receiptTick], ['webhooks', webhookTick], ['unpaid-payouts', unpaidTick], ['bridge', bridgeTick], ['moves', moveTick], ['cashout', cashoutTick], ['onramp', onrampTick], ['buy-verify', buyVerifyTick], ['bills', billsTick], ['heal', healTick], ['deposits', depositTick], ['ledger', ledgerTick], ['payments', paymentsTick], ['cctp', cctpTick], ['injective-in', injectiveInTick], ['bridge-in', bridgeInTick], ['app-swaps', swapsTick], ['app-receives', receivesTick], ['stellar-upkeep', upkeepTick], ['treasury', treasuryTick], ['daily-summary', digestTick], ['giveaways', giveawayTick], ['account-recoveries', recoveriesTick], ['stuck', stuckTick], ['evm-watch', evmWatchTick], ['cleanup', cleanupTick]] as const) {
     try {
       await (fn as (c: Ctx) => Promise<unknown>)(ctx)
       out[name] = 'ok'
@@ -104,6 +105,8 @@ export function startWorkers(ctx: Ctx, opts: { relayMs?: number; indexMs?: numbe
   // Which providers are answering, for the status page. Reads only.
   loop('provider-status', 60_000, () => providerStatusTick(ctx))
   loop('app-swaps', 5_000, () => swapsTick(ctx))
+  // Reads chains only: whether a payment an app named is final.
+  loop('app-receives', 5_000, () => receivesTick(ctx))
   loop('gno-bridge', 30_000, () => gnoBridgeTick(ctx))
   loop('gno-desk', 5_000, () => gnoDeskTick(ctx))
   // Daily: the books against the orders and against Linq. Logged; staff see it at /v1/admin/ledger/reconcile.

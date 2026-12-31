@@ -206,6 +206,41 @@ public final class Klyro {
         return request("GET", "/v1/connect/transfers/" + seg(chain) + "/" + seg(hash), null, null);
     }
 
+    /** Asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`. */
+    public JsonObject createReceive(Map<String, ?> body) {
+        return request("POST", "/v1/connect/receives", null, body);
+    }
+
+    /** One receive request. */
+    public JsonObject getReceive(String id) {
+        return request("GET", "/v1/connect/receives/" + seg(id), null, null);
+    }
+
+    /** Your receive requests. */
+    public JsonObject listReceives() {
+        return request("GET", "/v1/connect/receives", null, null);
+    }
+
+    /** Your receive requests for one of your users. */
+    public JsonObject listReceives(String customerRef) {
+        return request("GET", "/v1/connect/receives", Map.of("customerRef", customerRef), null);
+    }
+
+    /** Your receive requests, the next page: `before` is the id of the last one you have. `customerRef` may be null. */
+    public JsonObject listReceives(String customerRef, String before) {
+        return request("GET", "/v1/connect/receives", page(customerRef, before), null);
+    }
+
+    /** Names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final. */
+    public JsonObject submitReceivePayment(String id, Map<String, ?> body) {
+        return request("POST", "/v1/connect/receives/" + seg(id) + "/paid", null, body);
+    }
+
+    /** Stops a receive request nobody has paid. */
+    public JsonObject cancelReceive(String id) {
+        return request("POST", "/v1/connect/receives/" + seg(id) + "/cancel", null, null);
+    }
+
     /** Every coin that can be swapped now. */
     public JsonObject swapAssets() {
         return request("GET", "/v1/connect/swaps/assets", null, null);

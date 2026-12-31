@@ -191,7 +191,7 @@ coins in from Tron had a $100 minimum.
 
 **Send any listed coin as it is,** such as MON to MON or USDT to USDT, on 12 networks. `POST /v1/connect/transfers` hands
 back an unsigned transaction for the sender's own wallet, and `GET /v1/connect/transfers/:chain/:txHash` says who was paid.
-Klyro holds nothing and adds no fee. See [Transfers](https://klyro.usestakesync.xyz/docs/transfers).
+To be paid that way, `POST /v1/connect/receives` checks the payment and sends a webhook. Klyro holds nothing and adds no fee. See [Transfers](https://klyro.usestakesync.xyz/docs/transfers).
 
 **The USDC bridge needs no key.** It prices a move and hands back unsigned transactions for any wallet:
 

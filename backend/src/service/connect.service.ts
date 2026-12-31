@@ -18,6 +18,7 @@ import { appOrders, destination, settleChoice, settleField, settleNetworks, sett
 import { assertSwapsOn, cancelSwap, depositSent, getSwap, listSwaps, openSwap, quoteSwap, swapCoins, swapField } from './connect/swaps'
 import { prepareTransfer, transferAssets, transferField, transferStatus } from './connect/transfers'
 import { cancelBill, getBill, listBills, openBill } from './connect/bills'
+import { cancelReceive, getReceive, listReceives, namePayment, openReceive, receiveField } from './connect/receives'
 import { cancelSchedule, getSchedule, listSchedules, openSchedule, scheduleField, scheduleTerms } from './connect/schedules'
 import { sharedBalance, sharedHistory } from './connect/shared'
 import { appNetworks, sharedNetworks } from './connect/networks'
@@ -299,6 +300,34 @@ export class ConnectService {
   }
 
   /* ---------------------------------------------------------- schedules */
+
+  /** Asks to be paid in any listed coin, straight to the app's own address. */
+  async postReceives(devApp: DevApp, body: Reader, res: Response) {
+    const ctx = this.ctx
+    await rateLimit(ctx.redis, `crv:${devApp.id}`, 600, 3600)
+    const i = body(receiveField.extend({ idempotencyKey: z.string().trim().min(8).max(100), customerRef: helpers(ctx).customerRefField.optional(), metadata: z.record(z.string(), z.unknown()).optional() }))
+    if (i.metadata && JSON.stringify(i.metadata).length > 2000) throw bad('metadata is limited to 2,000 characters.')
+    const r = await openReceive(ctx, devApp, i)
+    if (!r.replayed) await meter(ctx, devApp.id, 'receive')
+    return (res.status(r.replayed ? 200 : 201), r)
+  }
+
+  async getReceivesById(id: string, devApp: DevApp) {
+    return { receive: await getReceive(this.ctx, devApp, id) }
+  }
+
+  getReceives(devApp: DevApp, query: Reader) {
+    return listReceives(this.ctx, devApp, query(pageField(100)))
+  }
+
+  async postReceivesPaid(id: string, devApp: DevApp, body: Reader) {
+    await rateLimit(this.ctx.redis, `crp:${devApp.id}`, 1200, 3600)
+    return { receive: await namePayment(this.ctx, devApp, id, body(z.object({ txHash: z.string().trim().max(100) })).txHash) }
+  }
+
+  async postReceivesCancel(id: string, devApp: DevApp) {
+    return { receive: await cancelReceive(this.ctx, devApp, id) }
+  }
 
   async postSchedules(devApp: DevApp, body: Reader, res: Response) {
     const ctx = this.ctx

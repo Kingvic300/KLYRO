@@ -241,6 +241,40 @@ export class ConnectController {
     return this.svc.postBillsCancel(id, devApp)
   }
 
+  @Post('receives')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postReceives(@Var('devApp') devApp: DevApp, @BodyReader() body: Reader, @Res({ passthrough: true }) res: Response) {
+    return this.svc.postReceives(devApp, body, res)
+  }
+
+  @Get('receives')
+  @UseGuards(ConnectKeyGuard)
+  getReceives(@Var('devApp') devApp: DevApp, @QueryReader() query: Reader) {
+    return this.svc.getReceives(devApp, query)
+  }
+
+  @Get('receives/:id')
+  @UseGuards(ConnectKeyGuard)
+  getReceivesById(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.getReceivesById(id, devApp)
+  }
+
+  /** Names the transaction that paid. */
+  @Post('receives/:id/paid')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postReceivesPaid(@Param('id') id: string, @Var('devApp') devApp: DevApp, @BodyReader() body: Reader) {
+    return this.svc.postReceivesPaid(id, devApp, body)
+  }
+
+  @Post('receives/:id/cancel')
+  @HttpCode(200)
+  @UseGuards(ConnectKeyGuard)
+  postReceivesCancel(@Param('id') id: string, @Var('devApp') devApp: DevApp) {
+    return this.svc.postReceivesCancel(id, devApp)
+  }
+
   @Post('schedules')
   @HttpCode(200)
   @UseGuards(ConnectKeyGuard)

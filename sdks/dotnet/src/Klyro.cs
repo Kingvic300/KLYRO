@@ -140,6 +140,26 @@ public sealed class KlyroClient
     public Task<JsonObject> GetTransferAsync(string chain, string hash, CancellationToken cancel = default) =>
         RequestAsync("GET", $"/v1/connect/transfers/{Seg(chain)}/{Seg(hash)}", null, null, cancel);
 
+    /// <summary>Asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`.</summary>
+    public Task<JsonObject> CreateReceiveAsync(object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", "/v1/connect/receives", null, body, cancel);
+
+    /// <summary>One receive request.</summary>
+    public Task<JsonObject> GetReceiveAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("GET", $"/v1/connect/receives/{Seg(id)}", null, null, cancel);
+
+    /// <summary>Your receive requests.</summary>
+    public Task<JsonObject> ListReceivesAsync(string? customerRef = null, string? before = null, CancellationToken cancel = default) =>
+        RequestAsync("GET", "/v1/connect/receives", new Dictionary<string, string?> { ["customerRef"] = customerRef, ["before"] = before }, null, cancel);
+
+    /// <summary>Names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final.</summary>
+    public Task<JsonObject> SubmitReceivePaymentAsync(string id, object body, CancellationToken cancel = default) =>
+        RequestAsync("POST", $"/v1/connect/receives/{Seg(id)}/paid", null, body, cancel);
+
+    /// <summary>Stops a receive request nobody has paid.</summary>
+    public Task<JsonObject> CancelReceiveAsync(string id, CancellationToken cancel = default) =>
+        RequestAsync("POST", $"/v1/connect/receives/{Seg(id)}/cancel", null, null, cancel);
+
     /// <summary>Every coin that can be swapped now.</summary>
     public Task<JsonObject> SwapAssetsAsync(CancellationToken cancel = default) =>
         RequestAsync("GET", "/v1/connect/swaps/assets", null, null, cancel);

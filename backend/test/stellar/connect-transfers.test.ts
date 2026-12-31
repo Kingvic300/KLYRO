@@ -64,7 +64,7 @@ beforeAll(async () => {
     const u = new URL(String(url))
     if (u.host === 'horizon.stellar.org') {
       if (u.pathname.endsWith('/effects')) return Response.json({ _embedded: { records: effects } })
-      if (u.pathname.startsWith('/transactions/')) return effects.length ? Response.json({ successful: true }) : Response.json({}, { status: 404 })
+      if (u.pathname.startsWith('/transactions/')) return effects.length ? Response.json({ successful: true, created_at: '2026-12-31T00:00:00Z' }) : Response.json({}, { status: 404 })
       return Response.json({ sequence: '7', subentry_count: 1, balances: [{ asset_type: 'credit_alphanum4', asset_code: 'USDC', asset_issuer: stellarNet(ctx)!.usdcIssuer, balance: '20.0000000' }, { asset_type: 'native', balance: xlm }] })
     }
     if (u.host === 'api.stellar.expert') return Response.json({ _embedded: { records: [] } })
@@ -199,12 +199,12 @@ describe('checking who was paid', () => {
   const mined = (over: Record<string, unknown> = {}, value = 0n) => {
     node.eth_getTransactionReceipt = { status: '0x1', blockNumber: '0x64', logs: [], ...over }
     node.eth_getTransactionByHash = { from: ME, to: YOU, value: toHex(value) }
-    node.eth_getBlockByNumber = { number: '0x64' }
+    node.eth_getBlockByNumber = { number: '0x64', timestamp: '0x64' }
   }
 
   it('MON received, and whether it is final', async () => {
     mined({}, 1_500_000_000_000_000_000n)
-    expect(await status('monad', HASH)).toEqual({ chain: 'monad', txHash: HASH, state: 'confirmed', final: true, received: [{ address: YOU, asset: 'MON', amount: '1.5' }] })
+    expect(await status('monad', HASH)).toEqual({ chain: 'monad', txHash: HASH, state: 'confirmed', final: true, at: '1970-01-01T00:01:40.000Z', received: [{ address: YOU, asset: 'MON', amount: '1.5' }], sent: [{ address: ME, asset: 'MON', amount: '1.5' }] })
     node.eth_getBlockByNumber = { number: '0x63' }
     expect((await status('monad', HASH)).final).toBe(false)
   })
@@ -229,15 +229,15 @@ describe('checking who was paid', () => {
   it('Solana: a token payment, without the deposit inside its account', async () => {
     const [sig, dst] = ['5'.repeat(88), String(tokenAccountOf(SOL_YOU, SOL_USDC))]
     const bal = (accountIndex: number, owner: string, amount: string) => ({ accountIndex, mint: SOL_USDC, owner, uiTokenAmount: { amount } })
-    node.getTransaction = { meta: { err: null, preBalances: [100, 0, 7], postBalances: [50, 40, 7], preTokenBalances: [bal(2, SOL_ME, '900')], postTokenBalances: [bal(2, SOL_ME, '400'), bal(1, SOL_YOU, '500')] }, transaction: { message: { accountKeys: [SOL_ME, dst, new PublicKey(1).toBase58()].map((pubkey) => ({ pubkey })) } } }
+    node.getTransaction = { blockTime: 100, meta: { err: null, preBalances: [100, 0, 7], postBalances: [50, 40, 7], preTokenBalances: [bal(2, SOL_ME, '900')], postTokenBalances: [bal(2, SOL_ME, '400'), bal(1, SOL_YOU, '500')] }, transaction: { message: { accountKeys: [SOL_ME, dst, new PublicKey(1).toBase58()].map((pubkey) => ({ pubkey })) } } }
     node.getSignatureStatuses = { value: [{ confirmationStatus: 'finalized' }] }
-    expect(await status('sol', sig)).toEqual({ chain: 'sol', txHash: sig, state: 'confirmed', final: true, received: [{ address: SOL_YOU, asset: 'USDC', amount: '0.0005' }] })
+    expect(await status('sol', sig)).toEqual({ chain: 'sol', txHash: sig, state: 'confirmed', final: true, at: '1970-01-01T00:01:40.000Z', received: [{ address: SOL_YOU, asset: 'USDC', amount: '0.0005' }], sent: [{ address: SOL_ME, asset: 'USDC', amount: '0.0005' }, { address: SOL_ME, asset: 'SOL', amount: '0.00000005' }] })
   })
 
   it('Sui and Stellar', async () => {
     const [digest, to] = ['A'.repeat(44), `0x${'cd'.repeat(32)}`]
     expect((await status('sui', digest)).state).toBe('waiting')
-    sui.tx = { status: { success: true }, checkpoint: '5', balanceChanges: [{ coinType: `0x${'0'.repeat(63)}2::sui::SUI`, address: to, amount: '2000000000' }, { coinType: '0x9::fake::USDC', address: to, amount: '5' }] }
+    sui.tx = { status: { success: true }, checkpoint: '5', timestampMs: 100_000, balanceChanges: [{ coinType: `0x${'0'.repeat(63)}2::sui::SUI`, address: to, amount: '2000000000' }, { coinType: '0x9::fake::USDC', address: to, amount: '5' }] }
     expect(await status('sui', digest)).toMatchObject({ state: 'confirmed', final: true, received: [{ address: to, asset: 'SUI', amount: '2' }] })
     const hash = 'ab'.repeat(32)
     expect((await status('stellar', hash)).state).toBe('waiting')

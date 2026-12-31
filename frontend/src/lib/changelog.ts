@@ -28,6 +28,7 @@ export const CHANGELOG: Entry[] = [
   {
     date: '2026-12-31',
     items: [
+      { kind: 'added', title: 'Get paid in any listed coin', body: 'POST /receives asks for MON, SOL, USDT or another listed coin, straight to your own wallet. Send the payer’s transaction to /receives/:id/paid, and you get receive.paid once it is final. One payment counts for one request only. If it doesn’t match, receive.rejected says why. You can list and cancel requests, and Klyro takes no fee. GET /transfers/:chain/:txHash now also says when a transaction was made and who sent.' },
       { kind: 'added', title: 'Send a coin on its own network', body: 'POST /transfers sends one coin from wallet to wallet, such as MON to MON or USDT to USDT, on 12 networks. Klyro checks it and returns an unsigned transaction; the sender’s own wallet signs, sends and pays the network fee. Klyro adds no fee. GET /transfers/:chain/:txHash says who received what, so you can also check that you were paid. GET /transfers/assets lists the coins.' },
       app('fixed', 'Scheduled payments keep their day', 'A scheduled payment that goes out late no longer moves the ones after it. If Stellar does not answer, Klyro checks whether the payment went out before it tries again, so it can’t be paid twice. A schedule that made its last payment now says Finished.'),
     ],

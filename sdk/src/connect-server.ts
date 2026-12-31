@@ -121,8 +121,31 @@ export interface CoinTransferStatus {
   /** `waiting`: not seen yet. Never proof that nothing was sent. */
   state: 'waiting' | 'confirmed' | 'failed'
   final: boolean
+  /** When the network took it. */
+  at: string | null
   /** What each address gained, in the coins `transferAssets` lists. */
   received: { address: string; asset: string; amount: string }[]
+  /** What each address lost. On Solana and Sui the network fee is part of it. */
+  sent: { address: string; asset: string; amount: string }[]
+}
+/** A request to be paid in one coin on its own network, straight to `address`. */
+export interface Receive {
+  id: string
+  /** Back to `awaiting_payment`, with `error` set, when the transaction named did not pay it. */
+  status: 'awaiting_payment' | 'confirming' | 'paid' | 'expired' | 'cancelled'
+  chain: string
+  asset: string
+  amount: string
+  address: string
+  payer: string | null
+  txHash: string | null
+  paidAmount: string | null
+  paidAt: string | null
+  error: string | null
+  customerRef: string | null
+  metadata: Record<string, unknown> | null
+  expiresAt: string
+  createdAt: string
 }
 
 export interface Swap {
@@ -368,6 +391,26 @@ export class KlyroServer {
   /** What a transaction did and who it paid. */
   async getTransfer(chain: string, txHash: string) {
     return (await this.req<{ status: CoinTransferStatus }>('GET', `/v1/connect/transfers/${encodeURIComponent(chain)}/${encodeURIComponent(txHash)}`)).status
+  }
+
+  /* ------------------------------------------------ receive requests */
+  /** Asks to be paid in one coin on its own network. Name the paying wallet as `payer` when you know it. */
+  createReceive(r: { chain: string; asset: string; amount: string; address: string; payer?: string; expiresInSecs?: number; idempotencyKey: string; customerRef?: string; metadata?: Record<string, unknown> }) {
+    return this.req<{ receive: Receive; replayed: boolean }>('POST', '/v1/connect/receives', r)
+  }
+  async getReceive(id: string) {
+    return (await this.req<{ receive: Receive }>('GET', `/v1/connect/receives/${encodeURIComponent(id)}`)).receive
+  }
+  async listReceives(customerRef?: string, page?: ListPage) {
+    return (await this.req<{ items: Receive[] }>('GET', `/v1/connect/receives${listQuery(customerRef, page)}`)).items
+  }
+  /** Names the transaction that paid. You get `receive.paid` once it is final, or `receive.rejected` with the reason. */
+  async submitReceivePayment(id: string, txHash: string) {
+    return (await this.req<{ receive: Receive }>('POST', `/v1/connect/receives/${encodeURIComponent(id)}/paid`, { txHash })).receive
+  }
+  /** Stops a request nobody has paid. */
+  async cancelReceive(id: string) {
+    return (await this.req<{ receive: Receive }>('POST', `/v1/connect/receives/${encodeURIComponent(id)}/cancel`)).receive
   }
 
   /* ------------------------------------------------ swaps */

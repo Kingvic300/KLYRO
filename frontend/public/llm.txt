@@ -44,7 +44,8 @@ If you are an AI agent helping someone integrate Klyro and they have not said wh
 | Split a bill between friends | Payment requests, one for each person (see "Split a bill") |
 | Let people connect, pay or cash out from a website | The Klyro popup |
 | Send USDC or XLM to Klyro users | Paying Klyro users |
-| Send or accept a coin as it is, such as MON to MON, with no naira | Transfers |
+| Be paid in MON, SOL, USDT or another coin, straight to your own wallet, with a webhook | Receive requests |
+| Send a coin as it is, such as MON to MON, with no naira | Transfers |
 | Turn one coin into another, or move it to another network | Swaps |
 | Move USDC between networks from any wallet, without a key | `/v1/bridge` |
 
@@ -365,7 +366,7 @@ export async function payKlyroWallet(treasury: Keypair, to: string, usdc: string
 - `assets` is what a Klyro account holds there; `contract` is null for the network's own coin.
 - `swaps`: coins that can be either side of a swap. `nairaIn`: coins a naira order can deliver there. `nairaOut`: coins that can pay for a naira payout. An empty list means not available now.
 - `usdcBridge`: USDC can be moved from there with `/v1/bridge`.
-- Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap. To be paid in a network's own coin, use a transfer.
+- Payment requests (`/requests`), schedules and bills are paid from Klyro's Stellar account. To be paid from another network, open a swap. To be paid in a network's own coin, use a receive request.
 
 ## Transfers (one coin, on its own network)
 
@@ -375,19 +376,47 @@ Send MON to a MON wallet, USDT to a USDT wallet, and so on. Klyro checks the req
 | --- | --- | --- |
 | GET /v1/connect/transfers/assets | | `{ items: [{ chain, chainName, asset, decimals, contract }] }`. `contract` is null for a network's own coin |
 | POST /v1/connect/transfers | `{ chain, asset, amount, sender, recipient }` | `{ transfer: { chain, chainName, asset, amount, sender, recipient, networkFee, opensAccount, tx } }` |
-| GET /v1/connect/transfers/:chain/:txHash | | `{ status: { chain, txHash, state, final, received: [{ address, asset, amount }] } }` |
+| GET /v1/connect/transfers/:chain/:txHash | | `{ status: { chain, txHash, state, final, at, received: [{ address, asset, amount }], sent: [...] } }` |
 
 - Networks: monad, base, eth, arb, op, pol, avax, bsc, injective, sol, sui and stellar. Coins: each network's own, USDC, and USDT where it is listed.
 - `tx.kind` is `evm` (`{ chainId, to, data, value }`, for `eth_sendTransaction`), `solana` (base64, sign within about a minute), `sui` (JSON) or `stellar` (XDR, sign within 10 minutes).
 - Build a fresh one each time, just before signing. Don't send the `Idempotency-Key` header here: it would give back an old transaction for 24 hours. Two signed transfers are two payments, so look up the first hash before preparing another.
-- There are no webhooks or lists for transfers. Keep the hash your wallet returns and ask for its status.
+- There are no webhooks or lists for transfers. Keep the hash your wallet returns and ask for its status. To hear when you are paid, use a receive request (below).
 - Nothing is stored, so there is nothing to cancel: a transaction nobody signs never happens. A sent one can't be undone, so show the full `recipient` first.
 - `recipient` can be a Klyro ID, on Stellar and on any network where its owner takes payments from anyone. The answer has the address it stands for.
 - `sender` must be a wallet that can sign: a Klyro account (C...) sends from the Klyro app or popup. Its EVM, Solana and Sui accounts do too.
 - Refused before anyone signs: a balance that is too low, no coin for the network fee, a wrong or token-contract address, a Stellar account that doesn't exist, has no USDC trustline or needs a memo.
 - `networkFee` is an estimate, and null where the wallet works it out. `opensAccount: true` (Solana tokens): the sender also pays about 0.002 SOL to open the recipient's token account.
 - States: `waiting` (not seen yet; never proof that it was not sent, so don't send again because of it), `confirmed`, `failed`.
-- **Checking that you were paid.** The person sends to your address and gives you the hash. Accept it when `state` is `confirmed`, `final` is true, and `received` has your address, the right `asset` and at least the amount. Accept each hash once, and give each order its own address or ask the payer to prove the sending wallet is theirs: anyone can copy a hash from the chain. Only listed coins count, so a fake token named USDC is left out. Coins sent on by a contract (some smart wallets) are not shown for a network's own coin on EVM.
+- `at` is when the network took it. `received` is what each address gained and `sent` what each lost, in listed coins only, so a fake token named USDC is left out. A network's own coin sent on by a contract (some smart wallets and exchanges on EVM) is not shown.
+
+## Receive requests (be paid in any listed coin, with a webhook)
+
+Ask for an amount of MON, SOL, USDT or any coin in `GET /transfers/assets`, on its own network. The money goes straight from the payer's wallet to your address. Klyro never holds it and takes no fee: it checks the payment on the chain and tells you once it is final.
+
+| Call | Body or query | Returns |
+| --- | --- | --- |
+| POST /v1/connect/receives | `{ chain, asset, amount, address, payer?, expiresInSecs? (300 to 7,776,000; default 86,400), idempotencyKey, customerRef?, metadata? }` | `{ receive, replayed }` |
+| POST /v1/connect/receives/:id/paid | `{ txHash }` | `{ receive }` |
+| GET /v1/connect/receives/:id | | `{ receive }` |
+| GET /v1/connect/receives?customerRef=&before=&limit= | | `{ items, before }`, 100 at a time |
+| POST /v1/connect/receives/:id/cancel | | `{ receive }`. Only before it is paid |
+
+A receive: `{ id, status, chain, asset, amount, address, payer, txHash, paidAmount, paidAt, error, customerRef, metadata, expiresAt, createdAt }`.
+
+1. Open the request with your address. Name the paying wallet as `payer` when you know it.
+2. The payer sends from their own wallet. If it is connected to your app, `POST /transfers` with your address as `recipient` gives them the transaction to sign.
+3. Send the hash their wallet returns to `/receives/:id/paid`. If they paid by copying the address, ask them for the hash: Klyro doesn't look for payments by itself.
+4. Fulfil the order on the `receive.paid` webhook, once for each `data.id`.
+
+- Statuses: `awaiting_payment`, `confirming` (a transaction was named and is being checked), `paid`, `expired`, `cancelled`. Final takes seconds on most networks, and about 15 to 20 minutes on Ethereum and the networks that settle on it.
+- A payment counts only if it is final, reached `address`, is at least `amount` in one transaction, was made after the request was opened, came from `payer` when you named one, and counts for no other request (`409 payment_used`).
+- When it doesn't count, the request goes back to `awaiting_payment` with the reason in `error`, and you get `receive.rejected`. Name another hash. Too little arrived? It is in your wallet: settle that with the payer.
+- **Name `payer` whenever you can.** Anyone can copy a hash from the chain. Without `payer`, someone could claim another customer's payment to the same address; otherwise use a different address for each order.
+- A hash can be replaced while it is `confirming`, as when the payer speeds the payment up. One the network hasn't shown for an hour is rejected.
+- An expired request can still be paid, since the money has arrived: compare `paidAt` with `expiresAt` if your price has moved. A cancelled one can't.
+- A payment in a network's own coin made through a contract (some smart wallets and exchanges on EVM) can't be seen and is rejected. Tokens such as USDC are seen either way.
+- Klyro can't refund: the money is in your wallet. Send it back with `POST /transfers`.
 
 ## Swaps (any coin to any coin, across networks)
 
@@ -514,6 +543,7 @@ Events:
 | `cashout.<status>` | A cash-out opened from your app's `cashOut()` |
 | `swap.<status>` | The swap |
 | `bill.<status>` | The bill |
+| `receive.<event>` | The receive request: `paid`, `rejected` (the named transaction didn't pay it; see `error`), `expired`, `cancelled` |
 | `schedule.<event>` | The schedule: `approved`, `paid`, `failed`, `completed`, `cancelled`, `expired` |
 
 `memo` is always the request's own (the transaction has none). Deprecated in `payment.confirmed`, still sent until at least 2027-03-05: `amount` (= `paidAmount`: it meant what was paid here, unlike the API) and `received` (= `receivedAmount`). New fields and events can appear at any time; ignore what you don't know.
@@ -575,7 +605,7 @@ app.post('/klyro/webhook', express.raw({ type: 'application/json' }), (req, res)
 - Naira orders: from `minNgn` to `maxNgn` on /naira/rate. The naira provider also refuses an order above 1,000 USDC. Naira payouts: from ₦1,000 to ₦500,000 each. Split larger amounts.
 - Klyro's fee, taken inside the payment: 0.5% of the USDC on naira collections (the live value is `feeBps` on /naira/rate), and 0.5% on naira payouts, at most 5 USDC (the exact fee is `klyroFeeUsdc` on each payout). A payout paid with `from` also carries the swap's fee, 0.3% plus a small fixed part (`swapFeeUsdc` in the quote). Read them instead of hard-coding.
 - API calls are free (rate limited). There is no developer balance and nothing to top up: Klyro's fee is a percentage taken inside each payment.
-- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Transfers: no Klyro fee; the sender pays the network's. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
+- Payment requests: Klyro's 0.5% per payment, paid as `feePaidBy` says (above). Payouts to Klyro users: no fee. Transfers and receive requests: no Klyro fee; the sender pays the network's. Swaps: no Klyro fee, except into a Klyro account (`klyroFeeUsdc` in the quote) or out of one (`pay.fee`). Bills: no fee when the user pays from their Klyro account; 0.5%, at most 5 USDC, when you pay by deposit. Schedules: you receive the full amount, and the person pays 0.01 USDC for each payment.
 
 ## API keys
 
@@ -597,6 +627,8 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 | POST /payouts/klyro | 600 an hour |
 | POST /transfers | 1,200 an hour |
 | GET /transfers/:chain/:txHash | 6,000 an hour |
+| POST /receives | 600 an hour |
+| POST /receives/:id/paid | 1,200 an hour |
 | POST /swaps/quote | 1,200 an hour |
 | POST /swaps | 300 an hour |
 | POST /bills, POST /bills/verify | 300 an hour each |
@@ -608,7 +640,7 @@ Per app, counted in fixed windows. Over a limit, the API answers `429` with code
 
 ## Lists
 
-Lists of naira orders, naira payouts, payouts to Klyro users, swaps, bills and schedules come newest first with a `before`. For the next page, send it back as `before` (it is the ID of the last item you got); null means there is no more. `limit` is 1 to 100.
+Lists of naira orders, naira payouts, payouts to Klyro users, swaps, receive requests, bills and schedules come newest first with a `before`. For the next page, send it back as `before` (it is the ID of the last item you got); null means there is no more. `limit` is 1 to 100.
 
 ## Errors
 
@@ -634,7 +666,9 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 409 | `fee_above_limit` | Fees are above your `maxFee`: show the new price |
 | 409 | `not_ready` | Circle hasn't signed the transfer yet; try the claim again shortly |
 | 400 | `not_a_transfer` | That transaction isn't a USDC transfer that can be claimed here |
-| 400 or 409 | `not_cancellable` | The swap, bill or schedule was already paid or has ended |
+| 400 or 409 | `not_cancellable` | The swap, bill, schedule or receive request was already paid or has ended |
+| 409 | `payment_used` | That transaction already counts for another receive request |
+| 409 | `receive_closed` | The receive request is already paid or cancelled |
 | 422 | `invalid_customer` | The provider doesn't know that phone, meter or smartcard number |
 | 400 | `schedule_too_long` | A schedule lasts at most 29 days |
 | 409 | `schedule_closed` | The schedule was already approved, cancelled or expired |
@@ -674,7 +708,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-31): transfers of one coin on its own network, such as MON to MON (`GET /transfers/assets`, `POST /transfers`, `GET /transfers/:chain/:txHash`). Nothing that worked before changes.
+- Latest (2026-12-31): receive requests (`/receives`): be paid in any listed coin on its own network, with `receive.<event>` webhooks. `GET /transfers/:chain/:txHash` also gives `at` and `sent`. Nothing that worked before changes.
+- 2026-12-31: transfers of one coin on its own network, such as MON to MON (`GET /transfers/assets`, `POST /transfers`, `GET /transfers/:chain/:txHash`). Nothing that worked before changes.
 - 2026-12-30: `GET /networks`, `GET /accounts/:address/networks` (with the owner's consent), and a Klyro ID as `to.address` of a swap on any network where its owner takes payments from anyone. Nothing that worked before changes.
 - 2026-12-28: webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
 - 2026-12-28: a naira order must say who gets the USDC with `settle`: an address, or `{ to: "app" }`. Without it every app gets `400 settle_required`. `settle` also takes `chain: "stellar"`, and `order.settle.to` says `app` or `address`.

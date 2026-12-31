@@ -124,6 +124,26 @@ class Klyro:
         """What a transaction did: its `state`, whether it is `final`, and who `received` what."""
         return self.request('GET', f'/v1/connect/transfers/{_seg(chain)}/{_seg(hash)}')
 
+    def create_receive(self, body: dict) -> dict:
+        """Asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`."""
+        return self.request('POST', '/v1/connect/receives', body=body)
+
+    def get_receive(self, id: str) -> dict:
+        """One receive request."""
+        return self.request('GET', f'/v1/connect/receives/{_seg(id)}')
+
+    def list_receives(self, customer_ref: Optional[str] = None, before: Optional[str] = None) -> dict:
+        """Your receive requests."""
+        return self.request('GET', '/v1/connect/receives', query={'customerRef': customer_ref, 'before': before})
+
+    def submit_receive_payment(self, id: str, body: dict) -> dict:
+        """Names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final."""
+        return self.request('POST', f'/v1/connect/receives/{_seg(id)}/paid', body=body)
+
+    def cancel_receive(self, id: str) -> dict:
+        """Stops a receive request nobody has paid."""
+        return self.request('POST', f'/v1/connect/receives/{_seg(id)}/cancel')
+
     def swap_assets(self) -> dict:
         """Every coin that can be swapped now."""
         return self.request('GET', '/v1/connect/swaps/assets')

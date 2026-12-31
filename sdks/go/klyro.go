@@ -199,6 +199,31 @@ func (c *Client) GetTransfer(ctx context.Context, chain string, hash string) (Re
 	return c.Request(ctx, "GET", "/v1/connect/transfers/"+url.PathEscape(chain)+"/"+url.PathEscape(hash), nil, nil)
 }
 
+// CreateReceive: asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`.
+func (c *Client) CreateReceive(ctx context.Context, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/receives", nil, body)
+}
+
+// GetReceive: one receive request.
+func (c *Client) GetReceive(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/receives/"+url.PathEscape(id), nil, nil)
+}
+
+// ListReceives: your receive requests.
+func (c *Client) ListReceives(ctx context.Context, customerRef string, before ...string) (Result, error) {
+	return c.Request(ctx, "GET", "/v1/connect/receives", page(customerRef, before), nil)
+}
+
+// SubmitReceivePayment: names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final.
+func (c *Client) SubmitReceivePayment(ctx context.Context, id string, body Params) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/receives/"+url.PathEscape(id)+"/paid", nil, body)
+}
+
+// CancelReceive: stops a receive request nobody has paid.
+func (c *Client) CancelReceive(ctx context.Context, id string) (Result, error) {
+	return c.Request(ctx, "POST", "/v1/connect/receives/"+url.PathEscape(id)+"/cancel", nil, nil)
+}
+
 // SwapAssets: every coin that can be swapped now.
 func (c *Client) SwapAssets(ctx context.Context) (Result, error) {
 	return c.Request(ctx, "GET", "/v1/connect/swaps/assets", nil, nil)

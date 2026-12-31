@@ -39,6 +39,7 @@ const GUIDES: DocPage[] = [
       { title: 'Ask for a payment', body: 'Request USDC or XLM from someone with a Klyro account.', to: 'payment-requests' },
       { title: 'Get paid from other chains', body: 'One Klyro ID takes coins from any wallet.', to: 'klyro-id' },
       { title: 'Pay out in naira', body: 'Send to any Nigerian bank account, funded with USDC.', to: 'naira-out' },
+      { title: 'Get paid in crypto', body: 'MON, SOL, USDT and more, straight to your own wallet, with a webhook.', to: 'receives' },
       { title: 'Send a coin as it is', body: 'MON to MON, USDT to USDT, from the sender’s own wallet. No naira.', to: 'transfers' },
       { title: 'Swap coins', body: 'Any coin to any coin, across networks.', to: 'swaps' },
     ] },
@@ -211,6 +212,48 @@ await klyro.approveSchedule(schedule.id)`, file: 'schedule.ts' },
     ],
   },
   {
+    slug: 'receives',
+    group: 'Take payments',
+    title: 'Any coin, to your wallet',
+    intro: 'Ask for MON, SOL, USDT or another listed coin. It goes straight to your own address, and you hear when it is final.',
+    blocks: [
+    { h: 'How it works' },
+    { p: 'Open a request. The person pays from their own wallet. You tell Klyro which transaction it was, and Klyro checks it on the chain. Klyro never holds the money and takes no fee.' },
+    { code: `const { receive } = await klyro('POST', '/receives', {
+  chain: 'monad',
+  asset: 'MON',
+  amount: '1.5',
+  address: yourMonadAddress,
+  payer: theirMonadAddress,        // when you know it
+  idempotencyKey: \`order-\${order.id}\`,
+})
+
+// They pay. If their wallet is connected to your app, POST /transfers gives them the transaction to sign.
+await klyro('POST', \`/receives/\${receive.id}/paid\`, { txHash })
+
+// Then wait for the receive.paid webhook, and fulfil the order`, file: 'receive.ts' },
+    { tone: 'warn', note: 'Name `payer` whenever you can, or use a new address for each order. Anyone can copy a hash from the chain and claim it as theirs.' },
+    { h: 'Routes' },
+    { head: ['Route', 'Send', 'What it does'], rows: [
+      ['POST /receives', '{ chain, asset, amount, address, payer?, expiresInSecs?, idempotencyKey, customerRef?, metadata? }', 'Opens a request. It lasts a day unless you say.'],
+      ['POST /receives/:id/paid', '{ txHash }', 'Names the transaction that paid.'],
+      ['GET /receives/:id', '', 'The request and its status.'],
+      ['GET /receives', '?customerRef=&before=&limit=', 'Newest first, 100 at a time.'],
+      ['POST /receives/:id/cancel', '', 'Stops one nobody has paid.'],
+    ] },
+    { h: 'What counts as paid' },
+    { p: 'One final transaction, made after you opened the request, that brought at least `amount` to `address`, from `payer` if you named one. Each payment counts for one request. If it doesn’t match, you get `receive.rejected` with the reason in `error`, and can name another.' },
+    { h: 'Status and time' },
+    { p: '`awaiting_payment`, `confirming`, `paid`, `expired`, `cancelled`. Most networks are final in seconds. Ethereum and the networks that settle on it take about 15 to 20 minutes.' },
+    { h: 'Paid late' },
+    { p: 'An expired request can still become `paid`, because the money has reached you. Compare `paidAt` with `expiresAt`. A cancelled one can’t.' },
+    { h: 'What it can’t see' },
+    { p: 'Klyro doesn’t look for payments by itself: you need the hash. On EVM networks, a network’s own coin sent through a contract, as some exchanges and smart wallets do, can’t be matched. Tokens such as USDC can.' },
+    { h: 'Refunds' },
+    { p: 'The money is in your wallet, so you send it back, with a [transfer](/docs/transfers) if you like.' },
+    ],
+  },
+  {
     slug: 'klyro-id',
     group: 'Take payments',
     title: 'From other chains, by Klyro ID',
@@ -342,12 +385,8 @@ const hash = await ethereum.request({
       ['POST /transfers', '{ chain, asset, amount, sender, recipient }', 'The unsigned transaction.'],
       ['GET /transfers/:chain/:txHash', '', 'What a transaction did, and who received what.'],
     ] },
-    { h: 'Check that you were paid' },
-    { code: `const { status } = await klyro('GET', \`/transfers/monad/\${hash}\`)
-
-const paid = status.state === 'confirmed' && status.final &&
-  status.received.some((r) => r.address === yourMonadAddress && r.asset === 'MON' && Number(r.amount) >= 1.5)`, file: 'check.ts' },
-    { note: 'Accept each hash once. Anyone can copy a hash from the chain, so give each order its own address, or have the payer prove the wallet is theirs.' },
+    { h: 'Check what it did' },
+    { p: '`GET /transfers/:chain/:txHash` gives its `state`, whether it is `final`, and who `received` and `sent` what. To be paid for an order, open a [receive request](/docs/receives): it checks all of that and tells you.' },
     { p: 'There are no webhooks for transfers: keep the hash and ask again. `waiting` means the network does not show it yet. It is never proof that nothing was sent, so don’t send again because of it.' },
     { h: 'Networks' },
     { p: 'Monad, Base, Ethereum, Arbitrum, Optimism, Polygon, Avalanche, BNB Chain, Injective, Solana, Sui and Stellar. Each has its own coin and USDC, and most have USDT.' },
@@ -590,6 +629,7 @@ await klyro('GET', \`/accounts/\${address}/networks\`)
       ['cashout.<status>', 'A cash-out from your popup changed', 'Tell the user when it lands.'],
       ['swap.<status>', 'A swap changed', 'completed means the coin has arrived. refunded means it went back.'],
       ['bill.<status>', 'A bill changed', 'delivered means done, with the meter token if there is one.'],
+      ['receive.<event>', 'paid, rejected, expired or cancelled', 'Fulfil the order on paid, once for each data.id.'],
       ['schedule.<event>', 'approved, paid, failed, completed, cancelled or expired', 'Book each paid by its lastTx.'],
     ] },
     { h: 'Check the signature' },
@@ -628,6 +668,7 @@ export function verify(rawBody, header, secret) {
       ['not_shared', '403', 'The owner hasn’t shared that account with your app.'],
       ['networks_not_shared', '403', 'The owner shared Stellar only. Ask again with networks: true.'],
       ['not_cancellable', '409', 'It was already paid or closed.'],
+      ['payment_used', '409', 'That transaction already counts for another request.'],
       ['not_klyro', '404', 'That address or name isn’t a Klyro account.'],
       ['veil_rate_limited', '429', 'Too many calls. Wait for Retry-After.'],
       ['chain_paused', '503', 'Klyro has paused that network for now.'],
@@ -640,7 +681,7 @@ export function verify(rawBody, header, secret) {
     { h: 'Limits' },
     { p: '600 calls a minute for each app. Naira payouts are ₦1,000 to ₦500,000 each. For naira orders, read `minNgn` and `maxNgn` from `/naira/rate`; the naira provider also refuses an order above 1,000 USDC. [llms.txt](/llms.txt) lists the limit on each route.' },
     { h: 'Fees' },
-    { p: 'Klyro takes 0.5%, from inside each payment: payment requests, naira in, and naira out (at most 5 USDC). Transfers have no Klyro fee. Calls are free, and there is nothing to top up. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
+    { p: 'Klyro takes 0.5%, from inside each payment: payment requests, naira in, and naira out (at most 5 USDC). Transfers and receive requests have no Klyro fee. Calls are free, and there is nothing to top up. Read the naira fee from `feeBps` on `/naira/rate`: it can change.' },
     ],
   },
   {

@@ -163,7 +163,8 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Developers: Klyro Connect and the developer console, for apps that want Klyro accounts.
   An app can propose a schedule or ask to see your balance and payments. Nothing happens until you
   approve it in the Klyro popup. Stop a schedule in Automations, and stop sharing in Security. Through the API an app can
-  also prepare a transfer of one coin on its own network, such as MON to MON, for the sender's own wallet to sign.
+  also prepare a transfer of one coin on its own network, such as MON to MON, for the sender's own wallet to sign,
+  and ask to be paid in such a coin at its own address.
 
 ## Fees, in general
 

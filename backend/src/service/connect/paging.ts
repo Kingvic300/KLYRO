@@ -4,7 +4,7 @@ import type { Ctx } from '../../configuration/context'
 import { bad } from '../../exception/errors'
 
 /** The tables an app's lists read, and the column that holds the app's own reference for its customer. */
-const REF = { onramp_orders: 'app_customer_ref', cashout_orders: 'app_customer_ref', bill_orders: 'app_customer_ref', klyro_payouts: 'customer_ref', app_swaps: 'customer_ref', app_schedules: 'customer_ref' } as const
+const REF = { onramp_orders: 'app_customer_ref', cashout_orders: 'app_customer_ref', bill_orders: 'app_customer_ref', klyro_payouts: 'customer_ref', app_swaps: 'customer_ref', app_schedules: 'customer_ref', app_receives: 'customer_ref' } as const
 
 export const pageField = (limit: number) => z.object({ customerRef: z.string().max(64).optional(), before: z.string().max(64).optional(), limit: z.coerce.number().int().min(1).max(100).default(limit) })
 export type Page = { customerRef?: string; before?: string; limit: number }

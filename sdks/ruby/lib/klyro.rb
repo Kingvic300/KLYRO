@@ -139,6 +139,31 @@ module Klyro
       request('GET', "/v1/connect/transfers/#{seg(chain)}/#{seg(hash)}")
     end
 
+    # Asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`.
+    def create_receive(body)
+      request('POST', '/v1/connect/receives', body: body)
+    end
+
+    # One receive request.
+    def get_receive(id)
+      request('GET', "/v1/connect/receives/#{seg(id)}")
+    end
+
+    # Your receive requests.
+    def list_receives(customer_ref = nil, before = nil)
+      request('GET', '/v1/connect/receives', query: { 'customerRef' => customer_ref, 'before' => before })
+    end
+
+    # Names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final.
+    def submit_receive_payment(id, body)
+      request('POST', "/v1/connect/receives/#{seg(id)}/paid", body: body)
+    end
+
+    # Stops a receive request nobody has paid.
+    def cancel_receive(id)
+      request('POST', "/v1/connect/receives/#{seg(id)}/cancel")
+    end
+
     # Every coin that can be swapped now.
     def swap_assets
       request('GET', '/v1/connect/swaps/assets')

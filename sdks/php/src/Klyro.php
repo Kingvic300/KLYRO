@@ -150,6 +150,36 @@ final class Klyro
         return $this->request('GET', '/v1/connect/transfers/' . rawurlencode($chain) . '/' . rawurlencode($hash));
     }
 
+    /** Asks to be paid in one coin on its own network, straight to your address: `chain`, `asset`, `amount`, `address`, `payer`. */
+    public function createReceive(array $body): array
+    {
+        return $this->request('POST', '/v1/connect/receives', [], $body);
+    }
+
+    /** One receive request. */
+    public function getReceive(string $id): array
+    {
+        return $this->request('GET', '/v1/connect/receives/' . rawurlencode($id));
+    }
+
+    /** Your receive requests. */
+    public function listReceives(?string $customerRef = null, ?string $before = null): array
+    {
+        return $this->request('GET', '/v1/connect/receives', ['customerRef' => $customerRef, 'before' => $before]);
+    }
+
+    /** Names the transaction that paid (`txHash`). Klyro checks it and tells you when it is final. */
+    public function submitReceivePayment(string $id, array $body): array
+    {
+        return $this->request('POST', '/v1/connect/receives/' . rawurlencode($id) . '/paid', [], $body);
+    }
+
+    /** Stops a receive request nobody has paid. */
+    public function cancelReceive(string $id): array
+    {
+        return $this->request('POST', '/v1/connect/receives/' . rawurlencode($id) . '/cancel');
+    }
+
     /** Every coin that can be swapped now. */
     public function swapAssets(): array
     {

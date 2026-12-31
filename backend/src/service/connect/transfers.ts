@@ -65,12 +65,15 @@ const NETS: Record<string, Net> = {
   stellar: { name: 'Stellar', assets: { XLM: own(7), USDC: { contract: null, decimals: 7 } } },
 }
 
-const address = z.string().max(200).transform((v) => cleanAddress(v))
+export const address = z.string().max(200).transform((v) => cleanAddress(v))
+export const chainField = z.string().trim().toLowerCase().max(20)
+export const assetField = z.string().trim().toUpperCase().max(12)
+export const amountText = z.string().regex(/^\d{1,30}(\.\d{1,18})?$/, 'a decimal amount as text, like "25.5"')
 export const transferField = z
   .object({
-    chain: z.string().trim().toLowerCase().max(20),
-    asset: z.string().trim().toUpperCase().max(12),
-    amount: z.string().regex(/^\d{1,30}(\.\d{1,18})?$/, 'a decimal amount as text, like "25.5"'),
+    chain: chainField,
+    asset: assetField,
+    amount: amountText,
     sender: address,
     recipient: address,
   })
@@ -98,9 +101,14 @@ export interface TransferStatus {
   state: 'waiting' | 'confirmed' | 'failed'
   /** The network can no longer undo it. */
   final: boolean
+  /** When the network took it. */
+  at: string | null
   /** What each address gained, in listed coins only. */
-  received: { address: string; asset: string; amount: string }[]
+  received: Move[]
+  /** What each address lost. On Solana and Sui the network fee is part of it. */
+  sent: Move[]
 }
+type Move = { address: string; asset: string; amount: string }
 
 function mainnet(ctx: Ctx): StellarDeployment {
   const n = stellarNet(ctx)
@@ -122,19 +130,55 @@ async function assertRunning(ctx: Ctx, chain: string, n: Net) {
 const refuse = (field: string, name: string) => new ApiError(400, 'bad_address', `${field} is not a full, valid ${name} address.`)
 const short = (held: bigint, a: Token, asset: string, name: string) => new ApiError(400, 'insufficient_balance', `The sender holds ${formatUnits(held, a.decimals)} ${asset} on ${name}.`)
 
-/** The unsigned transaction for one transfer, tried against the network first so a wallet is not asked to sign one that fails. */
-export async function prepareTransfer(ctx: Ctx, i: z.infer<typeof transferField>): Promise<Transfer> {
-  const stellar = mainnet(ctx)
+/** A coin and an amount of it, checked. `amount` is written the short way. */
+export function coinUnits(i: { chain: string; asset: string; amount: string }) {
   const n = netOf(i.chain)
   if (!Object.hasOwn(n.assets, i.asset)) throw new ApiError(400, 'unsupported_asset', `${i.asset} can't be sent on ${n.name} here. GET /v1/connect/transfers/assets lists what can.`)
-  await assertRunning(ctx, i.chain, n)
   const a = n.assets[i.asset]
   if ((i.amount.split('.')[1] ?? '').length > a.decimals) throw bad(`${i.asset} on ${n.name} has at most ${a.decimals} decimals.`)
   const units = parseUnits(i.amount, a.decimals)
   if (units <= 0n) throw bad('Enter an amount above zero.')
+  return { a, units, amount: formatUnits(units, a.decimals) }
+}
 
+/** A Klyro ID as its owner's address there; anything else as it is. Stellar looks its own up. */
+async function byKlyroId(ctx: Ctx, chain: string, asset: string, who: string) {
   const coins = async (): Promise<Coin[]> => transferAssets(ctx).map((c) => ({ ...c, assetId: '', token: c.contract ?? undefined }))
-  const resolved = (await toKlyroId(ctx, { from: { chain: i.chain, asset: i.asset }, to: { chain: i.chain, asset: i.asset, address: i.recipient }, amount: i.amount, refundTo: i.sender, slippageBps: 100 }, coins)).to.address
+  return (await toKlyroId(ctx, { from: { chain, asset }, to: { chain, asset, address: who }, amount: '1', refundTo: who, slippageBps: 100 }, coins)).to.address
+}
+
+/** An address that will be paid, or will pay, written as `transferStatus` writes it. Refuses one that can't be right. */
+export async function receiver(ctx: Ctx, chain: string, asset: string, given: string, field: string): Promise<string> {
+  const net = mainnet(ctx)
+  const n = netOf(chain)
+  await assertRunning(ctx, chain, n)
+  const who = await byKlyroId(ctx, chain, asset, given)
+  if (n.evm) {
+    checkAddress(chain === 'injective' ? 'base' : chain, who, field)
+    if (Object.values(n.assets).some((x) => x.contract?.toLowerCase() === who.toLowerCase())) throw new ApiError(400, 'bad_address', `${field} is a token's own contract. Money sent there is lost.`)
+    return getAddress(who)
+  }
+  if (chain === 'sol') return solanaWallet(who, field).toBase58()
+  if (chain === 'sui') {
+    checkAddress('sui', who, field)
+    return who.toLowerCase()
+  }
+  if (!StrKey.isValidEd25519PublicKey(who)) {
+    const klyro = await findKlyroWallet(ctx, net.name, who)
+    if (!klyro) throw new ApiError(400, 'bad_address', `${field} is not a Stellar account (G…), a Klyro account or a Klyro ID.`)
+    return klyro.address
+  }
+  if (field !== 'payer') await checkSide(ctx, { chain, asset }, who, field)
+  return who
+}
+
+/** The unsigned transaction for one transfer, tried against the network first so a wallet is not asked to sign one that fails. */
+export async function prepareTransfer(ctx: Ctx, i: z.infer<typeof transferField>): Promise<Transfer> {
+  const stellar = mainnet(ctx)
+  const n = netOf(i.chain)
+  const { a, units } = coinUnits(i)
+  await assertRunning(ctx, i.chain, n)
+  const resolved = await byKlyroId(ctx, i.chain, i.asset, i.recipient)
   const args = { ...i, recipient: resolved, units, a, n }
   const r = n.evm ? await fromEvm(ctx, args) : i.chain === 'sol' ? await fromSolana(ctx, args) : i.chain === 'sui' ? await fromSui(ctx, args) : await fromStellar(ctx, stellar, args)
   return { chain: i.chain, chainName: n.name, asset: i.asset, amount: formatUnits(units, a.decimals), networkFee: null, opensAccount: false, ...r }
@@ -275,23 +319,35 @@ async function fromStellar(ctx: Ctx, net: StellarDeployment, { asset, units, a, 
 
 const HASH: Record<string, RegExp> = { sol: /^[1-9A-HJ-NP-Za-km-z]{80,90}$/, sui: /^[1-9A-HJ-NP-Za-km-z]{43,44}$/, stellar: /^[0-9a-fA-F]{64}$/ }
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-type Seen = Pick<TransferStatus, 'state' | 'final'> & { moved: Moved }
+type Seen = Pick<TransferStatus, 'state' | 'final' | 'at'> & { moved: Moved }
 /** What each address gained or lost, by "address asset". */
 type Moved = Map<string, bigint>
 const add = (m: Moved, who: string, asset: string, v: bigint) => m.set(`${who} ${asset}`, (m.get(`${who} ${asset}`) ?? 0n) + v)
+
+const time = (secs: number | null | undefined) => (secs ? new Date(secs * 1000).toISOString() : null)
+
+/** A transaction hash, written one way, so the same payment is never taken for two. */
+export function cleanHash(chain: string, hash: string) {
+  const n = netOf(chain)
+  if (!(n.evm ? /^0x[0-9a-fA-F]{64}$/ : HASH[chain]).test(hash)) throw bad(`That is not a ${n.name} transaction hash.`)
+  // Solana's and Sui's are base58, where capitals matter.
+  return n.evm || chain === 'stellar' ? hash.toLowerCase() : hash
+}
 
 /** What a transaction did, read from its chain. */
 export async function transferStatus(ctx: Ctx, chain: string, txHash: string): Promise<TransferStatus> {
   const net = mainnet(ctx)
   const n = netOf(chain)
-  if (!(n.evm ? /^0x[0-9a-fA-F]{64}$/ : HASH[chain]).test(txHash)) throw bad(`That is not a ${n.name} transaction hash.`)
+  cleanHash(chain, txHash)
   const seen = await (n.evm ? seenEvm(ctx, n, txHash) : chain === 'sol' ? seenSolana(ctx, n, txHash) : chain === 'sui' ? seenSui(n, txHash) : seenStellar(ctx, net, txHash))
-  if (!seen) return { chain, txHash, state: 'waiting', final: false, received: [] }
-  const received = [...seen.moved].filter(([, v]) => v > 0n).map(([k, v]) => {
-    const [address, asset] = k.split(' ')
-    return { address, asset, amount: formatUnits(v, n.assets[asset].decimals) }
-  })
-  return { chain, txHash, state: seen.state, final: seen.final, received: seen.state === 'confirmed' ? received : [] }
+  if (!seen) return { chain, txHash, state: 'waiting', final: false, at: null, received: [], sent: [] }
+  const side = (sign: bigint): Move[] =>
+    [...seen.moved].filter(([, v]) => v * sign > 0n).map(([k, v]) => {
+      const [address, asset] = k.split(' ')
+      return { address, asset, amount: formatUnits(v * sign, n.assets[asset].decimals) }
+    })
+  const ok = seen.state === 'confirmed'
+  return { chain, txHash, state: seen.state, final: seen.final, at: seen.at, received: ok ? side(1n) : [], sent: ok ? side(-1n) : [] }
 }
 const assetOf = (n: Net, token: string) => Object.keys(n.assets).find((k) => n.assets[k].contract?.toLowerCase() === token.toLowerCase())
 
@@ -300,6 +356,7 @@ async function seenEvm(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> {
   type Receipt = { status: string; blockNumber: string; logs: { address: string; topics: string[]; data: string }[] } | null
   const [r, t, last] = await Promise.all([rpc<Receipt>('eth_getTransactionReceipt', [hash]), rpc<{ from: string; to: string | null; value: string } | null>('eth_getTransactionByHash', [hash]), rpc<{ number: string } | null>('eth_getBlockByNumber', ['finalized', false])])
   if (!r || !t) return null
+  const block = await rpc<{ timestamp?: string } | null>('eth_getBlockByNumber', [r.blockNumber, false])
   const moved: Moved = new Map()
   const coin = Object.keys(n.assets).find((k) => !n.assets[k].contract)!
   if (t.to) {
@@ -313,12 +370,12 @@ async function seenEvm(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> {
     add(moved, from, asset, -BigInt(l.data))
     add(moved, to, asset, BigInt(l.data))
   }
-  return { state: r.status === '0x1' ? 'confirmed' : 'failed', final: !!last && BigInt(r.blockNumber) <= BigInt(last.number), moved }
+  return { state: r.status === '0x1' ? 'confirmed' : 'failed', final: !!last && BigInt(r.blockNumber) <= BigInt(last.number), at: time(block?.timestamp ? Number(block.timestamp) : null), moved }
 }
 
 async function seenSolana(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> {
   type Bal = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } }
-  type Tx = { meta: { err: unknown; preBalances: number[]; postBalances: number[]; preTokenBalances?: Bal[]; postTokenBalances?: Bal[] } | null; transaction: { message: { accountKeys: { pubkey: string }[] } } } | null
+  type Tx = { blockTime?: number | null; meta: { err: unknown; preBalances: number[]; postBalances: number[]; preTokenBalances?: Bal[]; postTokenBalances?: Bal[] } | null; transaction: { message: { accountKeys: { pubkey: string }[] } } } | null
   const [t, { value }] = await Promise.all([solana<Tx>(ctx, 'getTransaction', [hash, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]), solana<{ value: ({ confirmationStatus?: string } | null)[] }>(ctx, 'getSignatureStatuses', [[hash], { searchTransactionHistory: true }])])
   if (!t?.meta) return null
   const [before, after] = [t.meta.preTokenBalances ?? [], t.meta.postTokenBalances ?? []]
@@ -331,7 +388,7 @@ async function seenSolana(ctx: Ctx, n: Net, hash: string): Promise<Seen | null> 
   // The SOL inside a token account is its deposit, not a payment.
   const tokens = new Set([...before, ...after].map((b) => b.accountIndex))
   t.transaction.message.accountKeys.forEach((k, x) => !tokens.has(x) && add(moved, k.pubkey, 'SOL', BigInt(t.meta!.postBalances[x]) - BigInt(t.meta!.preBalances[x])))
-  return { state: t.meta.err ? 'failed' : 'confirmed', final: value?.[0]?.confirmationStatus === 'finalized', moved }
+  return { state: t.meta.err ? 'failed' : 'confirmed', final: value?.[0]?.confirmationStatus === 'finalized', at: time(t.blockTime), moved }
 }
 
 async function seenSui(n: Net, digest: string): Promise<Seen | null> {
@@ -347,11 +404,11 @@ async function seenSui(n: Net, digest: string): Promise<Seen | null> {
     const asset = Object.keys(n.assets).find((k) => plain(n.assets[k].contract!) === plain(b.coinType))
     if (asset) add(moved, b.address, asset, BigInt(b.amount))
   }
-  return { state: t.status.success ? 'confirmed' : 'failed', final: t.checkpoint !== null, moved }
+  return { state: t.status.success ? 'confirmed' : 'failed', final: t.checkpoint !== null, at: time(t.timestampMs ? Number(t.timestampMs) / 1000 : null), moved }
 }
 
 async function seenStellar(ctx: Ctx, net: StellarDeployment, hash: string): Promise<Seen | null> {
-  const t = await horizon<{ successful: boolean }>(ctx, `/transactions/${hash}`)
+  const t = await horizon<{ successful: boolean; created_at: string }>(ctx, `/transactions/${hash}`)
   if (!t) return null
   const moved: Moved = new Map()
   if (t.successful) {
@@ -365,5 +422,5 @@ async function seenStellar(ctx: Ctx, net: StellarDeployment, hash: string): Prom
       if (way && asset) add(moved, way[1] === 'contract' ? e.contract! : e.account, asset, (way[2] === 'credited' ? 1n : -1n) * toUnits(e.amount!))
     }
   }
-  return { state: t.successful ? 'confirmed' : 'failed', final: true, moved }
+  return { state: t.successful ? 'confirmed' : 'failed', final: true, at: new Date(t.created_at).toISOString(), moved }
 }

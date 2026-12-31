@@ -24,7 +24,8 @@ async function openOrders(ctx: Ctx, id: string) {
           + (select count(*) from klyro_payouts where app_id = $1 and (status = 'delivering' or (status = 'awaiting_deposit' and expires_at > now())))
           + (select count(*) from bill_orders where app_id = $1 and (status in ('paid', 'failed') or (status = 'awaiting_payment' and expires_at > now())))
           + (select count(*) from app_swaps where app_id = $1 and status in ('awaiting_deposit', 'processing', 'incomplete'))
-          + (select count(*) from app_schedules where app_id = $1 and (status = 'active' or (status = 'awaiting_approval' and approve_by > now()))) as n`,
+          + (select count(*) from app_schedules where app_id = $1 and (status = 'active' or (status = 'awaiting_approval' and approve_by > now())))
+          + (select count(*) from app_receives where app_id = $1 and (status = 'confirming' or (status = 'awaiting_payment' and expires_at > now()))) as n`,
     [id],
   )
   return Number(rows[0].n)
