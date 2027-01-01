@@ -876,9 +876,15 @@ export const paymentNotes = {
     call<{ item?: { id: string; note: string; tag: string; updatedAt: string }; removed?: boolean }>('PUT', `/v1/stellar/accounts/${address}/notes/${encodeURIComponent(id)}`, body, true),
 }
 
+/**
+ * ETH on Ethereum is not offered anywhere in the app: Klyro's wallets are not on Ethereum, so the ETH they hold is on Base.
+ * USDC and USDT on Ethereum stay. Only the lists are cut; orders already under way finish as they were.
+ */
+const offered = <T extends { chain: string; symbol: string }>(list: T[]) => list.filter((x) => !(x.chain === 'eth' && x.symbol === 'ETH'))
+
 /** Receiving BTC, USDT, USDC and MON from other chains as USDC in the account (NEAR Intents 1Click). */
 export const receiveCrypto = {
-  options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options'),
+  options: () => call<{ available: boolean; reason?: string; sources: ReceiveSource[]; feeBps?: number; flatUsdc?: number }>('GET', '/v1/stellar/receive/options').then((o) => ({ ...o, sources: offered(o.sources ?? []) })),
   create: (address: string, body: { sourceAsset: string; amount?: string; refundTo: string; payTo?: string }) => call<{ order: ReceiveOrder; timeEstimateSecs: number | null; firstTime?: boolean }>('POST', `/v1/stellar/accounts/${address}/receive`, body, true),
   /** What would arrive after Klyro's fee. Nothing is created. */
   price: (address: string, body: { sourceAsset: string; amount: string; refundTo: string; payTo?: string }) => call<{ price: { netUsdc: string; minNetUsdc: string } }>('POST', `/v1/stellar/accounts/${address}/receive`, { ...body, dry: true }, true),
@@ -912,7 +918,7 @@ export const crossChain = {
 }
 
 export const bridge = {
-  options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; /** Base and Monad: paid from the EVM send screen. */ evmOrigins?: { chain: string; assets: string[] }[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options'),
+  options: () => call<{ available: boolean; reason?: string; origins?: BridgeOrigin[]; /** Base and Monad: paid from the EVM send screen. */ evmOrigins?: { chain: string; assets: string[] }[]; destinations: BridgeDestination[] }>('GET', '/v1/stellar/bridge/options').then((o) => ({ ...o, destinations: offered(o.destinations ?? []) })),
   /** From Stellar: a payment to Klyro (`action`). From Sui or Starknet: a transfer the wallet makes there (`pay`). */
   quote: (address: string, body: { from?: BridgeOrigin['chain'] | EvmOrigin | SolOrigin; asset: string; amount: string; destAsset: string; recipient: string }) =>
     call<{ order: BridgeOrder; timeEstimateSecs: number | null; klyroFee: { asset: string; amount: string; bps: number } | null; requestId?: string; action?: StellarAction; pay?: { chain: BridgeOrigin['chain'] | EvmOrigin | SolOrigin; from: string; to: string; asset: string; amount: string } }>('POST', `/v1/stellar/accounts/${address}/bridge`, body, true),
@@ -1049,7 +1055,8 @@ export const sol = {
 
 /** Buy any token with naira (₦ → Linq → USDC → NEAR Intents → your account there). */
 export const buy = {
-  options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true),
+  /** ETH is not sold for naira: it would arrive on Base, and people expect Ethereum. */
+  options: (address: string) => call<{ enabled: boolean; reason?: string; minNgn?: number; maxNgn?: number; destinations: BuyDestination[] }>('GET', `/v1/stellar/accounts/${address}/buy/options`, undefined, true).then((o) => ({ ...o, destinations: (o.destinations ?? []).filter((d) => d.symbol !== 'ETH') })),
   quote: (address: string, amountNgn: number, destAsset: string, recipient?: string) =>
     call<{ amountNgn: number; rate: number; usdc: string; fees: { klyroUsdc: string; bridgeUsdc: string }; expectedOut: string; minOut: string; timeEstimateSecs: number; to: { chain: string; chainName: string; symbol: string; recipient: string } }>('POST', `/v1/stellar/accounts/${address}/buy/quote`, { amountNgn, destAsset, recipient }, true),
   create: (address: string, amountNgn: number, destAsset: string, recipient?: string) => call<{ order: BuyOrder }>('POST', `/v1/stellar/accounts/${address}/buy`, { amountNgn, destAsset, recipient }, true),

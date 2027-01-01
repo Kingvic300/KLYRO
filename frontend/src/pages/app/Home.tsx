@@ -244,6 +244,7 @@ function Tokens({ balances }: { balances?: Record<string, string> }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{TOKEN_NAMES[r.symbol] ?? r.symbol}</span>
                     {r.symbol === 'USDC' && <UsdcWhere />}
+                    {r.symbol === 'ETH' && <EthWhere total={r.amount} />}
                     {r.change !== 0 && !STABLE.has(r.symbol) && (
                       <span className="block text-xs tabular-nums">
                         {/* Yesterday's price, then today's, for one coin. */}
@@ -404,6 +405,23 @@ function UsdcWhere() {
         <span key={r.network} className="inline-flex items-center gap-1 tabular-nums">
           <NetworkLogo network={r.network} className="size-3.5" />
           {r.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** Under the ETH row: the network it is on, since most people take ETH to mean Ethereum. Only what was read there is named. */
+function EthWhere({ total }: { total: number }) {
+  const { rows } = useUsdcNetworks('ETH')
+  if (!rows?.length) return null
+  const all = rows.length === 1 && rows[0].amount >= total * 0.999
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-dim">
+      {rows.slice(0, 4).map((r) => (
+        <span key={r.network} className="inline-flex items-center gap-1 tabular-nums">
+          <NetworkLogo network={r.network} className="size-3.5" />
+          {all ? `On ${r.network}` : `${+r.amount.toFixed(4)} on ${r.network}`}
         </span>
       ))}
     </span>

@@ -460,11 +460,11 @@ function Amount({ address, opts, onOrder, onRetry }: { address: string; opts: { 
 }
 
 /** What each asset is, in plain words. Anything else is described by the network it lives on. */
-const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana' }
+const ASSET_NOTE: Record<string, string> = { USDC: 'Digital dollar', BTC: 'Bitcoin', SOL: 'Solana' }
 
 /**
  * Asset first, network second. People pick what they want to hold; the network is chosen for them when the
- * asset lives on just one, and offered only when it lives on several (USDC, ETH). The asset is never swapped
+ * asset lives on just one, and offered only when it lives on several (USDC). The asset is never swapped
  * for another one: what is chosen is what arrives.
  */
 function AssetPicker({ options, value, onChange }: { options: { value: string; symbol: string; chainName: string }[]; value: string; onChange: (v: string) => void }) {

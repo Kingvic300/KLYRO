@@ -60,8 +60,8 @@ export function TokenBadge({ symbol, className }: { symbol: string; className?: 
   return <span className={cx('grid size-8 shrink-0 place-items-center rounded-full font-display text-xs font-bold', TOKEN_TONE[symbol] ?? 'bg-raise text-fg', className)}>{symbol.slice(0, 4)}</span>
 }
 
-/** Each coin once, preferring the chain it belongs to (SOL on Solana, not a copy of it elsewhere). */
-const HOME_CHAIN: Record<string, RegExp> = { SOL: /^sol/i, BTC: /^(btc|bitcoin)/i, ETH: /^eth/i, APT: /^apt/i, NEAR: /^near/i, TRX: /^tron/i, BNB: /^(bsc|bnb)/i }
+/** Each coin once, preferring the chain it belongs to (SOL on Solana, not a copy of it elsewhere). ETH is on Base, where the wallet holds it. */
+const HOME_CHAIN: Record<string, RegExp> = { SOL: /^sol/i, BTC: /^(btc|bitcoin)/i, ETH: /^base/i, APT: /^apt/i, NEAR: /^near/i, TRX: /^tron/i, BNB: /^(bsc|bnb)/i }
 function onePerCoin(list: BridgeDestination[]) {
   const best = new Map<string, BridgeDestination>()
   for (const d of list) if (!best.has(d.symbol) || HOME_CHAIN[d.symbol]?.test(d.chainName)) best.set(d.symbol, d)

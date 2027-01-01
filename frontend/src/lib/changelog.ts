@@ -26,6 +26,12 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2027-01-01',
+    items: [
+      app('changed', 'ETH is on Base, and says so', 'ETH on Ethereum is no longer offered in Receive, Send and Swap, and ETH can no longer be bought with naira. ETH you hold is on Base: Home now shows that, and you can still send and swap it. USDC and USDT on Ethereum still work. Orders already under way finish as normal.'),
+    ],
+  },
+  {
     date: '2026-12-31',
     items: [
       { kind: 'added', title: 'Get paid in any listed coin', body: 'POST /receives asks for MON, SOL, USDT or another listed coin, straight to your own wallet. Send the payer’s transaction to /receives/:id/paid, and you get receive.paid once it is final. One payment counts for one request only. If it doesn’t match, receive.rejected says why. You can list and cancel requests, and Klyro takes no fee. GET /transfers/:chain/:txHash now also says when a transaction was made and who sent.' },

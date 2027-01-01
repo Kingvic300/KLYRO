@@ -1,4 +1,4 @@
-/** The wallet's USDC on each network, and the list that shows it. */
+/** The wallet's USDC (or another coin) on each network, and the list that shows it. */
 import { useEffect, useMemo, useState } from 'react'
 import { Panel, Skeleton, cx } from './ui'
 import { NetworkLogo, TokenLogo } from './TokenLogo'
@@ -7,21 +7,21 @@ import { useStarknetState } from './StarknetState'
 import { useSuiHome } from './SuiSend'
 import { evmWallet, myAddress } from '../lib/stellar'
 
-export interface NetworkUsdc {
+export interface NetworkAmount {
   network: string
   amount: number
 }
 
 /**
- * The USDC in this wallet, by network: Stellar, Starknet, Sui, and each EVM network the wallet is on. The total is
+ * One coin in this wallet, USDC unless another is asked for, by network: Stellar, Starknet, Sui, and each EVM network the wallet is on. The total is
  * the sum of these, so it is one number that always agrees with the rows under it. Networks holding none are left out.
  */
-export function useUsdcNetworks(): { rows: NetworkUsdc[] | null; total: number } {
+export function useUsdcNetworks(coin = 'USDC'): { rows: NetworkAmount[] | null; total: number } {
   const st = useStellarState().state
   const sn = useStarknetState().state
   const sui = useSuiHome().home
   const me = myAddress()
-  const [evm, setEvm] = useState<NetworkUsdc[] | null>(null)
+  const [evm, setEvm] = useState<NetworkAmount[] | null>(null)
   useEffect(() => {
     if (!me) return
     let live = true
@@ -31,7 +31,7 @@ export function useUsdcNetworks(): { rows: NetworkUsdc[] | null; total: number }
         .then(async (c) => {
           if (!c.enabled) return live && setEvm([])
           const h = await evmWallet.home(me)
-          if (live) setEvm(h.networks.map((n) => ({ network: n.name, amount: Number(n.balances?.USDC ?? 0) })))
+          if (live) setEvm(h.networks.map((n) => ({ network: n.name, amount: Number(n.balances?.[coin] ?? 0) })))
         })
         .catch(() => live && setEvm((old) => old ?? []))
     read()
@@ -40,19 +40,19 @@ export function useUsdcNetworks(): { rows: NetworkUsdc[] | null; total: number }
       live = false
       clearInterval(t)
     }
-  }, [me])
+  }, [me, coin])
   return useMemo(() => {
     if (!st) return { rows: null, total: 0 }
-    const suiAmount = Number(sui?.balances?.USDC ?? 0) + (sui?.earlier ?? []).reduce((a, e) => a + Number(e.balances?.USDC ?? 0), 0)
-    const all: NetworkUsdc[] = [
-      { network: 'Stellar', amount: Number(st.balances?.USDC ?? 0) },
-      { network: 'Starknet', amount: Number(sn?.balances?.USDC ?? 0) },
+    const suiAmount = Number(sui?.balances?.[coin] ?? 0) + (sui?.earlier ?? []).reduce((a, e) => a + Number(e.balances?.[coin] ?? 0), 0)
+    const all: NetworkAmount[] = [
+      { network: 'Stellar', amount: Number(st.balances?.[coin] ?? 0) },
+      { network: 'Starknet', amount: Number(sn?.balances?.[coin] ?? 0) },
       { network: 'Sui', amount: suiAmount },
       ...(evm ?? []),
     ]
     const rows = all.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
     return { rows, total: rows.reduce((a, r) => a + r.amount, 0) }
-  }, [st, sn, sui, evm])
+  }, [st, sn, sui, evm, coin])
 }
 
 const usd = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD' })
