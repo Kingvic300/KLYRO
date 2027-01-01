@@ -11,7 +11,7 @@ import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
 import { ApiError, bad, notFound, unavailable } from '../exception/errors'
-import { addressOwner, addressSignature, balancesOn, buildOperation, expectedGas, handleOpsGas, isAddressOwner, opIn, opOut, evmNet, evmNets, ownerOf, ownersOn, ownerSync, paymasterDeposit, publicClient, sponsor, submitOperation, transferCall, walletAddressOf, walletSignature, type EvmNet, type Op06, type Sponsor, type Asset, symbolOn, decimalsOf, holds, heldOf } from '../gateway/evm-wallet'
+import { creationExtra, dearGas, feeCollector, addressOwner, addressSignature, balancesOn, buildOperation, expectedGas, handleOpsGas, isAddressOwner, opIn, opOut, evmNet, evmNets, ownerOf, ownersOn, ownerSync, paymasterDeposit, publicClient, sponsor, submitOperation, transferCall, walletAddressOf, walletSignature, type EvmNet, type Op06, type Sponsor, type Asset, symbolOn, decimalsOf, holds, heldOf } from '../gateway/evm-wallet'
 import { quoteUsdc } from '../gateway/evm-dex'
 import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
@@ -127,7 +127,7 @@ export class EvmWalletService {
     const networks = await Promise.all(
       evmNets(this.ctx).map(async (n) => {
         try {
-          const [bal, owners, dep] = await Promise.all([balancesOn(n, k.address), ownersOn(n, k.address), paymasterDeposit(n, sp.paymaster)])
+          const [bal, owners, dep] = await Promise.all([balancesOn(n, k.address), ownersOn(n, k.address), n.noPaymaster ? publicClient(n).getBalance({ address: sp.signer.address }) : paymasterDeposit(n, sp.paymaster)])
           const live = owners?.filter((o) => o !== '0x' && !isAddressOwner(o)).map((o) => o.toLowerCase()) ?? null
           return {
             id: n.id,
@@ -151,21 +151,24 @@ export class EvmWalletService {
   }
 
   /** What an operation costs the person: the expected network cost, marked up, never under the minimum, in the coin sent. */
-  private async feeFor(n: EvmNet, deploying: boolean, calls: number, extraGas = 0n) {
+  private async feeFor(n: EvmNet, deploying: boolean, calls: number, extraGas = 0n, owners = 0, link = false) {
     const cfg = this.ctx.cfg
-    const [gasPrice, nativeUsd] = await Promise.all([publicClientFees(n), usdPrice(this.ctx, n.native.gecko)])
-    const costWei = (expectedGas(deploying, calls) + extraGas) * gasPrice
+    const [gasPrice, nativeUsd, creation] = await Promise.all([publicClientFees(n), usdPrice(this.ctx, n.native.gecko), creationExtra(n)])
+    // A claim link also pays for the wallet its claim creates.
+    const costWei = (expectedGas(deploying, calls) + extraGas + dearGas(creation, deploying, owners) + dearGas(creation, link, 0)) * gasPrice
     if (nativeUsd === null) throw unavailable(`Prices are unavailable, so the ${n.name} fee can't be worked out. Try again in a minute.`, 'no_price')
     const feeUsd = Math.max(cfg.EVM_FEE_MIN_USD, (Number(costWei) / 1e18) * nativeUsd * (1 + cfg.EVM_FEE_MARKUP_BPS / 10_000))
     return (asset: Asset) => ({ feeUsd, fee: asset === 'native' ? parseUnits((feeUsd / nativeUsd).toFixed(18), 18) : parseUnits(feeUsd.toFixed(6), 6) })
   }
 
   private async assertDeposit(n: EvmNet, sp: Sponsor, op: Op06) {
-    const [dep, relayerHas] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
+    const relayerBalance = publicClient(n).getBalance({ address: sp.signer.address })
+    // No deposit to check, and the operation carries no price: the relayer alone pays, at the network's own.
+    const [dep, relayerHas, price] = await Promise.all(n.noPaymaster ? [null, relayerBalance, publicClientFees(n)] : [paymasterDeposit(n, sp.paymaster), relayerBalance, op.maxFeePerGas])
     const worst = (op.callGasLimit + op.verificationGasLimit * 3n + op.preVerificationGas) * op.maxFeePerGas
-    if (dep === null || dep < worst) throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
-    // The relayer sends the transaction, so it must hold the gas limit up front (op.maxFeePerGas is the network's own, plus 20%).
-    if (relayerHas < (handleOpsGas(op) * op.maxFeePerGas * 10n) / 12n) {
+    if (!n.noPaymaster && (dep === null || dep < worst)) throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
+    // The relayer sends the transaction, so it must hold the gas limit up front (`price` is the network's own, plus 20%).
+    if (relayerHas < (handleOpsGas(op) * price * 10n) / 12n) {
       this.ctx.log.error({ network: n.id, relayer: sp.signer.address, balance: relayerHas.toString() }, `The ${n.name} relayer cannot cover the gas for a send. Fund it with ${n.native.symbol}.`)
       throw unavailable(`Klyro cannot pay the network fee on ${n.name} right now. Try again later.`, 'sponsor_empty')
     }
@@ -177,13 +180,13 @@ export class EvmWalletService {
    */
   private async prepareOwners(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, owners: Hex[] | null, sync: ReturnType<typeof ownerSync>, ownerIndex: number, kind: 'set' | 'off' | 'restored' | 'devices', who: { publicKey?: string; code?: string }) {
     if (!sync.length) return { done: true as const, id: null, challenge: null, blocked: false }
-    const [bal, quote] = await Promise.all([balancesOn(n, w.address), this.feeFor(n, owners === null, sync.length + 1)])
+    const [bal, quote] = await Promise.all([balancesOn(n, w.address), this.feeFor(n, owners === null, sync.length + 1, 0n, sync.length)])
     // USDT only when nothing else can pay: an app from before it cannot check a fee in USDT.
     const asset = (['USDC', 'native', ...(n.usdt ? (['USDT'] as const) : [])] as Asset[]).find((a) => heldOf(bal, a) >= quote(a).fee) ?? 'native'
     const { fee, feeUsd } = quote(asset)
     const symbol = symbolOn(n, asset)
     const amount = trim(formatUnits(fee, decimalsOf(asset)))
-    const collector = getAddress(this.ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const collector = feeCollector(this.ctx, n, sp)
     const short = heldOf(bal, asset) < fee
     const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.`, devices: `The devices on your Klyro account, and only those, will be able to use your ${n.name} wallet.` }[kind]
     const preview = {
@@ -286,7 +289,7 @@ export class EvmWalletService {
     if (units <= 0n) throw bad(`The ${symbol} on ${n.name} is less than the fee to move it.`, 'balance')
     const amount = trim(formatUnits(units, decimals))
     const feeText = trim(formatUnits(fee, decimals))
-    const collector = getAddress(this.ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const collector = feeCollector(this.ctx, n, sp)
     const { op, hash } = await buildOperation(n, sp, k.address, w.first, true, [transferCall(n, i.asset, to, units), transferCall(n, i.asset, collector, fee)])
     await this.assertDeposit(n, sp, op)
     const preview = {
@@ -418,13 +421,13 @@ export class EvmWalletService {
     const swapping = !!i.burn && i.asset === 'native'
     // Priced for all of it first, to know the gas; the call is then built for what is left after the fee.
     const whole = i.toNative ? await this.toNativeRoute(n, units) : null
-    const [swap, feeOf] = await Promise.all([swapping ? this.swapQuote(n, units) : null, this.feeFor(n, owners === null, sync.length + 2, whole ? whole.gas : swapping ? 500_000n : i.burn ? 200_000n : 0n)])
+    const [swap, feeOf] = await Promise.all([swapping ? this.swapQuote(n, units) : null, this.feeFor(n, owners === null, sync.length + 2, whole ? whole.gas : swapping ? 500_000n : i.burn ? 200_000n : 0n, sync.length)])
     const gasFee = feeOf(i.asset)
     // Klyro's fee on a swap is the same as through the bridge: the percentage and the flat amount, here in the coin swapped.
     const fee = gasFee.fee + (swap?.klyroFee ?? 0n)
     const feeUsd = gasFee.feeUsd + (swap?.klyroUsd ?? 0)
     if (!i.toNative && have >= units && have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol} for the fee`, explain: `The send plus Klyro's ${formatUnits(fee, decimals)} ${symbol} fee is more than the ${formatUnits(have, decimals)} ${symbol} this wallet holds on ${n.name}. ${have > fee ? `Send at most ${trim(formatUnits(have - fee, decimals))} ${symbol}.` : `That is less than the fee.`}` })
-    const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const collector = feeCollector(ctx, n, sp)
     const kyber = i.toNative ? await this.toNativeCall(n, units - fee, k.address) : null
     const least = kyber ? trim(formatUnits(kyber.minOut, 18)) : ''
     const calls = [...sync, ...(kyber
@@ -569,14 +572,14 @@ export class EvmWalletService {
     const s = await this.signerOn(n, wallet, i.publicKey)
     const [bal, feeOf, night, over] = await Promise.all([
       balancesOn(n, s.address),
-      this.feeFor(n, !s.deployed, s.sync.length + 2, expectedGas(true, 1)),
+      this.feeFor(n, !s.deployed, s.sync.length + 2, expectedGas(true, 1), s.sync.length, true),
       nightRisk(ctx, wallet, { cents: () => centsOf(ctx, i.amount, native ? n.native.gecko : null) }),
       this.overDaily(n, wallet),
     ])
     const { fee, feeUsd } = feeOf(i.asset)
     const have = native ? bal.native : bal.usdc
     const text = (v: bigint) => trim(formatUnits(v, decimals))
-    const collector = getAddress(ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address)
+    const collector = feeCollector(ctx, n, sp)
     const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = night ? [night] : []
     if (have < units + fee) risks.push({ level: 'block', code: 'balance', title: `Not enough ${symbol}`, explain: `This needs ${text(units + fee)} ${symbol} with the fee. The wallet holds ${text(have)} on ${n.name}.` })
     if (over) risks.push({ level: 'block', code: 'limit', title: 'Daily limit reached', explain: `A wallet can make ${ctx.cfg.EVM_SPONSOR_DAILY_OPS} ${n.name} transactions a day. Try again tomorrow.` })

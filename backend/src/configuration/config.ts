@@ -117,6 +117,11 @@ const Env = z.object({
   EVM_RELAYER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   /** Which networks the wallets run on, comma-separated (mainnet: ethereum, base, monad). Ethereum is off until its gas float is funded. */
   EVM_WALLET_NETWORKS: z.string().default('base,monad,sepolia,base-sepolia'),
+  /**
+   * Networks of those where Klyro runs no paymaster, comma-separated: nothing is deployed or deposited there. The relayer pays the
+   * gas from its own balance and the send's own fee pays it back in the same transaction. It still needs a small float. Off by default.
+   */
+  EVM_NO_PAYMASTER_NETWORKS: z.string().default(''),
   /** Who owns the paymaster (can withdraw its deposit): 0x address. Part of its CREATE2 address. */
   EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** Sponsored operations per wallet per day, per chain. */

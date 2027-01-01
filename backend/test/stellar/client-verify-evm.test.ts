@@ -18,9 +18,9 @@ const n = { usdc: addr('4') } as EvmNet
 const owner = (c: string) => `0x${c.repeat(128)}` as Hex
 
 type Call = { to: Address; value: bigint; data: Hex }
-function prepared(calls: Call[], paymaster: Hex = `${addr('5')}aa`, chainId = 8453) {
+function prepared(calls: Call[], paymaster: Hex = `${addr('5')}aa`, chainId = 8453, gasPrice = 1n, tip = gasPrice) {
   const callData = encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((c) => ({ target: c.to, value: c.value, data: c.data }))] })
-  const op = { sender: me, nonce: 0n, initCode: '0x' as Hex, callData, callGasLimit: 1n, verificationGasLimit: 1n, preVerificationGas: 1n, maxFeePerGas: 1n, maxPriorityFeePerGas: 1n, paymasterAndData: paymaster, signature: '0x' as Hex }
+  const op = { sender: me, nonce: 0n, initCode: '0x' as Hex, callData, callGasLimit: 1n, verificationGasLimit: 1n, preVerificationGas: 1n, maxFeePerGas: gasPrice, maxPriorityFeePerGas: tip, paymasterAndData: paymaster, signature: '0x' as Hex }
   const challenge = getUserOperationHash({ chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op })
   return { op: Object.fromEntries(Object.entries(op).map(([k, v]) => [k, String(v)])), challenge }
 }
@@ -64,6 +64,15 @@ describe('checkEvmSend', () => {
     expect(check([...ownerSync(me, [owner('a'), owner('b')], [owner('a')], owner('a')), ...good])).toThrow(/removes/)
     expect(check(good, { challenge: `0x${'0'.repeat(64)}` })).toThrow(/does not match/)
     expect(check(good, {}, '0x')).toThrow(/gas/)
+  })
+  it('takes no paymaster only at a gas price of zero, and still checks everything else', () => {
+    const bare = (calls: Call[], price: bigint, tip = price, paymaster: Hex = '0x') => () => checkEvmSend({ ...asked, ...prepared(calls, paymaster, 8453, price, tip) })
+    expect(bare(good, 0n)).not.toThrow()
+    expect(bare(good, 1n)).toThrow(/gas from your wallet/)
+    expect(bare(good, 0n, 1n)).toThrow(/gas from your wallet/)
+    expect(bare(good, 0n, 0n, `0x${'0'.repeat(40)}`)).toThrow(/gas from your wallet/)
+    expect(bare([usdc(mallory, '10'), usdc(fees, '0.05')], 0n)).toThrow(/different/)
+    expect(bare([...good, usdc(mallory, '1')], 0n)).toThrow(/exactly/)
   })
 })
 

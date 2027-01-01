@@ -88,7 +88,7 @@ export async function holdings(ctx: Ctx, stellarAccounts: { name: string; addres
           const b = await balancesOn(n, evm.signer.address)
           return [{ asset: n.native.symbol, amount: formatUnits(b.native, 18) }, { asset: 'USDC', amount: formatUnits(b.usdc, 6) }]
         }),
-        read('Paymaster gas deposit', n.id, evm.paymaster, async () => [{ asset: n.native.symbol, amount: formatUnits((await paymasterDeposit(n, evm.paymaster)) ?? 0n, 18) }]),
+        ...(n.noPaymaster ? [] : [read('Paymaster gas deposit', n.id, evm.paymaster, async () => [{ asset: n.native.symbol, amount: formatUnits((await paymasterDeposit(n, evm.paymaster)) ?? 0n, 18) }])]),
       )
   // The wallet that mints and swaps what Circle carries: its coin pays that network's gas (INJ on Injective).
   if (ctx.cfg.CCTP_ENABLED)
@@ -134,7 +134,7 @@ export async function evmGas(ctx: Ctx) {
   const networks = await Promise.all(
     evmNets(ctx).map(async (n) => {
       try {
-        const [deposit, relayer] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
+        const [deposit, relayer] = await Promise.all([n.noPaymaster ? null : paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address })])
         const dep = deposit ?? 0n
         let first = 0
         if (dep > 0n) {
@@ -145,7 +145,7 @@ export async function evmGas(ctx: Ctx) {
         const eth = n.native.symbol === 'ETH'
         const waited = first > 0 && Date.now() - first >= WAIT_MS
         const withdrawable = eth && waited && dep > KEEP_WEI ? dep - KEEP_WEI : 0n
-        const note = deposit === null ? 'The paymaster is not deployed here.' : !eth ? 'No rule for this coin yet: withdraw by hand.' : !waited ? 'Wait seven days after the first deposit, so there is a week of real use to judge by.' : dep <= KEEP_WEI ? 'At or below the 0.005 ETH floor.' : null
+        const note = n.noPaymaster ? `Runs without a paymaster: the relayer pays from its own ${n.native.symbol}, and each send pays it back.` : deposit === null ? 'The paymaster is not deployed here.' : !eth ? 'No rule for this coin yet: withdraw by hand.' : !waited ? 'Wait seven days after the first deposit, so there is a week of real use to judge by.' : dep <= KEEP_WEI ? 'At or below the 0.005 ETH floor.' : null
         return { id: n.id, name: n.name, chainId: n.chain.id, symbol: n.native.symbol, explorer: n.explorer, deployed: deposit !== null, deposit: dep.toString(), relayer: relayer.toString(), keep: KEEP_WEI.toString(), withdrawable: withdrawable.toString(), note }
       } catch (e) {
         return { id: n.id, name: n.name, error: (e as Error).message.slice(0, 200) }

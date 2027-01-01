@@ -42,6 +42,28 @@ A send is refused unless both the deposit and the relayer could cover its gas li
 about 5 gwei; above that sends stop with "Klyro cannot pay the network fee" until gas falls or more is added. People pay the
 fee themselves, so this is a float, not a cost.
 
+## Ethereum without a deposit
+
+`EVM_NO_PAYMASTER_NETWORKS=ethereum` (with `ethereum` in `EVM_WALLET_NETWORKS`) skips the paymaster there: no contract to deploy and
+no deposit. Operations carry a gas price of zero, so the wallet is never charged gas by the network; the relayer pays, and the
+fee in the send (USDC, USDT or ETH) pays the relayer back in the same transaction. `EVM_FEE_COLLECTOR` is not used there.
+
+- The relayer still needs a float, because it pays first: a send is refused unless it could cover about 1.8M gas.
+- A fee paid in USDC or USDT does not refill its ETH. The gas treasury swaps USDC; USDT piles up until someone moves it.
+- If a send fails on-chain after its check, its fee is lost to Klyro. Sends are run first to keep that rare, and capped a day per wallet.
+- A signed send has no end time. It stops being valid when the wallet's next operation there goes through.
+- Claim links carry their fee when they are made, so the relayer fronts the claim itself.
+
+`npx tsx scripts/evm-no-paymaster-check.ts sepolia` (or `ethereum`) runs whole sends against the live network in simulation and
+spends nothing. The `evm-sends` workflow runs it on GitHub.
+
+## Ethereum's Glamsterdam upgrade
+
+It makes new accounts and storage cost several times more gas (EIP-8037). Live on Sepolia since 2026-10-06; planned for mainnet on
+2027-01-26 when checked on 2027-01-01. On Sepolia a first send uses about 1.4M gas, against 0.4M on Ethereum before it. Klyro asks the
+node what creating a wallet costs (`creationExtra`, every ten minutes) and sets gas limits and fees from that, so nothing has to be
+changed on the day. A first send will cost people about four times more gas there, and the relayer's float must be larger too.
+
 ## Injective
 
 Done on mainnet on 2026-12-27: wallet code, factory and paymaster are deployed, with 0.2 INJ deposited. Only step 4 is a server setting.

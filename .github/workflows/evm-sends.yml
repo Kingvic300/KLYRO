@@ -1,0 +1,39 @@
+# Whole EVM wallet sends against the live Sepolia and Ethereum contracts, in simulation: no key, no secret, nothing spent.
+# It depends on public nodes, so it gates nothing. Run it by hand, or push a ci/ branch that changes the EVM wallet.
+name: evm-sends
+
+on:
+  push:
+    branches: ['ci/**']
+    paths: ['backend/src/gateway/evm*.ts', 'backend/scripts/evm-*.ts', 'sdk/src/verify-evm.ts', '.github/workflows/evm-sends.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evm-sends-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulate:
+    name: ${{ matrix.network }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { network: [sepolia, ethereum] }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build -w sdk
+      - name: Without a paymaster
+        working-directory: backend
+        run: npx tsx scripts/evm-no-paymaster-check.ts ${{ matrix.network }}
+      - name: With a paymaster
+        if: always()
+        working-directory: backend
+        run: npx tsx scripts/evm-wallet-check.ts ${{ matrix.network }}

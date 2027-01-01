@@ -88,8 +88,10 @@ function inspect(c: { op: Record<string, string>; chainId: number; challenge: st
   }
   const hash = getUserOperationHash({ chainId: c.chainId, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: full as UserOperation<'0.6'> })
   if (!same(hash, c.challenge)) fail('The request to sign does not match the transaction')
-  // Without a paymaster the wallet itself would pay the gas, at whatever price the server set.
-  if (full.paymasterAndData.length < 42 || /^0x0{40}/.test(full.paymasterAndData)) fail('The transaction would pay its gas from your wallet')
+  // Without a paymaster the wallet itself would pay the gas, at whatever price the server set. At a price of zero it can pay
+  // nothing: the sender of the transaction does, and the fee shown is an ordinary payment checked below.
+  const free = full.paymasterAndData === '0x' && full.maxFeePerGas === 0n && full.maxPriorityFeePerGas === 0n
+  if (!free && (full.paymasterAndData.length < 42 || /^0x0{40}/.test(full.paymasterAndData))) fail('The transaction would pay its gas from your wallet')
 
   const outer = decodeFunctionData({ abi: WALLET, data: full.callData })
   const calls =

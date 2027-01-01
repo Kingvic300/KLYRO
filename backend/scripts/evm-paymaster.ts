@@ -10,7 +10,7 @@
  */
 import { createWalletClient, formatEther, http, parseEther, type Address } from 'viem'
 import { loadConfig } from '../src/configuration/config'
-import { CREATE2_DEPLOYER, evmNets, paymasterAddress, paymasterDeployData, paymasterDeposit, publicClient, relayer } from '../src/gateway/evm-wallet'
+import { CREATE2_DEPLOYER, evmNets, paymasterAddress, paymasterDeployData, paymasterDeposit, publicClient, relayer, sendFees } from '../src/gateway/evm-wallet'
 
 const cfg = loadConfig()
 const ctx = { cfg } as Parameters<typeof evmNets>[0]
@@ -30,6 +30,10 @@ const pm = paymasterAddress(from.address, owner)
 console.log(`relayer (deployer, signer): ${from.address}\nowner: ${owner}\npaymaster (every chain): ${pm}\n${send ? 'SENDING' : 'dry run (add --send to spend)'}\n`)
 
 for (const n of evmNets(ctx)) {
+  if (n.noPaymaster) {
+    console.log(`${n.name}: runs without a paymaster (EVM_NO_PAYMASTER_NETWORKS). Only the relayer needs ${n.native.symbol} there.`)
+    continue
+  }
   const c = publicClient(n)
   const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc) })
   const [bal, code, fees] = await Promise.all([c.getBalance({ address: from.address }), c.getCode({ address: pm }), c.estimateFeesPerGas()])
@@ -49,12 +53,12 @@ for (const n of evmNets(ctx)) {
   }
   if (!send) continue
   if (!deployed) {
-    const h = await w.sendTransaction({ to: CREATE2_DEPLOYER, data: paymasterDeployData(from.address, owner) })
+    const h = await w.sendTransaction({ to: CREATE2_DEPLOYER, data: paymasterDeployData(from.address, owner), ...(await sendFees(n)) })
     await c.waitForTransactionReceipt({ hash: h })
     console.log(`  deployed: ${n.explorer}/tx/${h}`)
   }
   if (want > 0n) {
-    const h = await w.sendTransaction({ to: pm, value: want, data: '0xd0e30db0' }) // deposit()
+    const h = await w.sendTransaction({ to: pm, value: want, data: '0xd0e30db0', ...(await sendFees(n)) }) // deposit()
     await c.waitForTransactionReceipt({ hash: h })
     console.log(`  deposited ${formatEther(want)}: ${n.explorer}/tx/${h}`)
   }

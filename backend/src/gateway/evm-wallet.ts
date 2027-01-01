@@ -17,6 +17,7 @@ import {
   encodeAbiParameters,
   encodeDeployData,
   encodeFunctionData,
+  getAddress,
   getContractAddress,
   http,
   keccak256,
@@ -52,11 +53,27 @@ export interface EvmNet {
    * wallet then does the maths itself). `usdc`: what one USDC transfer may use, where Circle's token does more work.
    */
   gas?: { verify: bigint; usdc: bigint }
+  /** Klyro has no paymaster here (EVM_NO_PAYMASTER_NETWORKS): operations carry a gas price of zero and the relayer pays for them. */
+  noPaymaster?: boolean
+  /** Ethereum itself: new accounts and storage cost several times more from the Glamsterdam upgrade on (EIP-8037), so what they cost is asked. */
+  stateGas?: boolean
+}
+
+/**
+ * Ethereum with a least tip. Nodes there suggest almost nothing when blocks have room (9 wei on 2027-01-01, when half the
+ * blocks had a median tip of 0.013 gwei or more), and a send left waiting expires in 5 minutes. Set on the chain, which fee
+ * estimates follow. Sending does not (viem takes the node's own fees), so a transaction there needs `sendFees` too.
+ */
+export const ETHEREUM_MIN_TIP = 20_000_000n // 0.02 gwei
+export const ethereumTip = (suggested: bigint) => (suggested > ETHEREUM_MIN_TIP ? suggested : ETHEREUM_MIN_TIP)
+const ethereumTipped: Chain = {
+  ...ethereum,
+  fees: { maxPriorityFeePerGas: async ({ client }) => ethereumTip(BigInt(await client.request({ method: 'eth_maxPriorityFeePerGas' } as never).catch(() => '0x0') as string)) },
 }
 
 const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
   mainnet: [
-    { id: 'ethereum', name: 'Ethereum', chain: ethereum, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', usdt: EVM_USDT[ethereum.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io' },
+    { id: 'ethereum', name: 'Ethereum', chain: ethereumTipped, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', usdt: EVM_USDT[ethereum.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://etherscan.io', stateGas: true },
     { id: 'base', name: 'Base', chain: base, rpc: 'https://base-rpc.publicnode.com', usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', usdt: EVM_USDT[base.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://basescan.org' },
     { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', usdt: EVM_USDT[arbitrum.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://arbiscan.io' },
     { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', usdt: EVM_USDT[optimism.id], native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://optimistic.etherscan.io' },
@@ -69,14 +86,15 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
   ],
   // Monad's testnet has no Coinbase Smart Wallet factory, so testing runs on Ethereum's and Base's testnets.
   testnet: [
-    { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://sepolia.etherscan.io' },
+    { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://sepolia.etherscan.io', stateGas: true },
     { id: 'base-sepolia', name: 'Base Sepolia', chain: baseSepolia, rpc: 'https://sepolia.base.org', usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: 'https://sepolia.basescan.org' },
   ],
 }
 
 export const evmNets = (ctx: Ctx) => {
   const on = new Set(ctx.cfg.EVM_WALLET_NETWORKS.split(',').map((x) => x.trim()))
-  return NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'].filter((n) => on.has(n.id))
+  const bare = new Set((ctx.cfg.EVM_NO_PAYMASTER_NETWORKS ?? '').split(',').map((x) => x.trim()))
+  return NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'].filter((n) => on.has(n.id)).map((n) => (bare.has(n.id) ? { ...n, noPaymaster: true } : n))
 }
 export const evmNet = (ctx: Ctx, id: string) => evmNets(ctx).find((n) => n.id === id) ?? null
 
@@ -121,6 +139,13 @@ export function publicClient(n: EvmNet) {
   return c
 }
 
+/** Fees to send a transaction with on Ethereum, so its least tip holds. Nothing elsewhere: viem picks them. */
+export async function sendFees(n: EvmNet) {
+  if (n.id !== 'ethereum') return {}
+  const { maxFeePerGas, maxPriorityFeePerGas } = await publicClient(n).estimateFeesPerGas()
+  return { maxFeePerGas, maxPriorityFeePerGas }
+}
+
 /** Klyro's relayer and paymaster signer (EVM_RELAYER_KEY), or null. */
 export function relayer(ctx: Ctx) {
   return ctx.cfg.EVM_RELAYER_KEY ? privateKeyToAccount(ctx.cfg.EVM_RELAYER_KEY as Hex) : null
@@ -146,6 +171,9 @@ export function sponsor(ctx: Ctx): Sponsor | null {
   if (!signer || !ctx.cfg.EVM_PAYMASTER_OWNER) return null
   return { signer, paymaster: paymasterAddress(signer.address, ctx.cfg.EVM_PAYMASTER_OWNER as Address) }
 }
+
+/** Where a send's fee goes. Without a paymaster it is always the relayer, so each send refills what it took. */
+export const feeCollector = (ctx: Ctx, n: EvmNet, sp: Sponsor) => getAddress(n.noPaymaster ? sp.signer.address : (ctx.cfg.EVM_FEE_COLLECTOR ?? sp.signer.address))
 
 /* ------------------------------------------------------------------ owners */
 
@@ -242,33 +270,61 @@ export const heldOf = (b: Awaited<ReturnType<typeof balancesOn>>, asset: Asset) 
  */
 export const expectedGas = (deploying: boolean, calls: number) => BigInt(deploying ? 450_000 : 250_000) + BigInt(calls) * 60_000n
 
+/** What creating a wallet used everywhere before Glamsterdam, and what `expectedGas` and `limits` allow for. */
+const CREATION_GAS = 220_000n
+/** With dear storage: more for a payment that opens an account or a token balance, and for adding an owner (four new slots). */
+const DEAR_PAYMENT = 180_000n
+const DEAR_OWNER = 400_000n
+/** The extra gas of an operation on a network where storage is dear, from the extra a wallet's creation costs there. */
+export const dearGas = (creation: bigint, deploying: boolean, owners: number, payments = 0) => (creation > 0n ? (deploying ? creation : 0n) + BigInt(owners) * DEAR_OWNER + BigInt(payments) * DEAR_PAYMENT : 0n)
+
+const creations = new Map<string, { at: number; extra: bigint }>()
+/** How much more creating a wallet costs on `n` than it used to, as its node estimates it now. 0 where storage has its old price. Kept for ten minutes. */
+export async function creationExtra(n: EvmNet): Promise<bigint> {
+  if (!n.stateGas) return 0n
+  const known = creations.get(n.id)
+  if (known && Date.now() - known.at < 600_000) return known.extra
+  // A wallet for an owner nobody has: the same work as a real first send.
+  const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [[toHex(crypto.getRandomValues(new Uint8Array(64)))], 0n] })
+  const used = await publicClient(n).estimateGas({ account: CREATE2_DEPLOYER, to: CB_FACTORY as Address, data })
+  // Estimates move a little: only a real change counts.
+  const extra = used > (CREATION_GAS * 13n) / 10n ? used - CREATION_GAS : 0n
+  creations.set(n.id, { at: Date.now(), extra })
+  return extra
+}
+
 /** Gas limits for one operation: generous, since unused gas is refunded to the paymaster (v0.6). */
-function limits(n: EvmNet, deploying: boolean, calls: { to: Address; data: Hex; gas?: bigint }[]) {
+function limits(n: EvmNet, deploying: boolean, calls: { to: Address; data: Hex; gas?: bigint }[], owners: number, creation: bigint) {
   const call = 40_000n + calls.reduce((s, c) => s + (c.gas ?? (c.data === '0x' ? 40_000n : n.gas && c.to.toLowerCase() === n.usdc.toLowerCase() ? n.gas.usdc : 80_000n)), 0n)
-  return { callGasLimit: call, verificationGasLimit: (deploying ? 700_000n : 400_000n) + (n.gas?.verify ?? 0n), preVerificationGas: 80_000n }
+  // Half as much again for the creation: a claim link's wallet has two owners, not one.
+  return { callGasLimit: call + dearGas(creation, false, owners, calls.length - owners), verificationGasLimit: (deploying ? 700_000n + (creation * 3n) / 2n : 400_000n) + (n.gas?.verify ?? 0n), preVerificationGas: 80_000n }
 }
 
 /**
  * Builds the operation for `calls`, from the wallet at `address` (created with `first`, its first passkey, or
  * with several owners, when not deployed yet), with Klyro's paymaster signature for `validSecs`. Returns it unsigned by the
  * wallet, with the hash its passkey signs.
+ *
+ * Where there is no paymaster the gas price is zero instead: the EntryPoint then asks the wallet for nothing, and the relayer
+ * pays. Such an operation has no end time of its own (the paymaster's signature had one): only another with the same nonce stops it.
  */
 export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex | Hex[], deployed: boolean, calls: { to: Address; value: bigint; data: Hex; gas?: bigint }[], validSecs = 300) {
   const c = publicClient(n)
   const callData = calls.length === 1 ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0].to, calls[0].value, calls[0].data] }) : encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((x) => ({ target: x.to, value: x.value, data: x.data }))] })
   const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [typeof first === 'string' ? [first] : first, 0n] })])
-  const [nonce, fees, pmNonce] = await Promise.all([
+  const [nonce, fees, pmNonce, creation] = await Promise.all([
     c.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [address, 0n] }),
-    c.estimateFeesPerGas(),
-    c.readContract({ address: sp.paymaster, abi: PAYMASTER_ABI, functionName: 'senderNonce', args: [address] }),
+    n.noPaymaster ? null : c.estimateFeesPerGas(),
+    n.noPaymaster ? 0n : c.readContract({ address: sp.paymaster, abi: PAYMASTER_ABI, functionName: 'senderNonce', args: [address] }),
+    creationExtra(n),
   ])
-  const maxPriorityFeePerGas = fees.maxPriorityFeePerGas ?? 0n
-  const maxFeePerGas = ((fees.maxFeePerGas ?? fees.gasPrice ?? 0n) * 12n) / 10n
-  const op: Op06 = { sender: address, nonce, initCode, callData, ...limits(n, !deployed, calls), maxFeePerGas, maxPriorityFeePerGas, paymasterAndData: '0x' as Hex, signature: '0x' as Hex }
+  const maxPriorityFeePerGas = fees?.maxPriorityFeePerGas ?? 0n
+  const maxFeePerGas = ((fees?.maxFeePerGas ?? fees?.gasPrice ?? 0n) * 12n) / 10n
+  const op: Op06 = { sender: address, nonce, initCode, callData, ...limits(n, !deployed, calls, calls.filter((x) => x.to.toLowerCase() === address.toLowerCase()).length, creation), maxFeePerGas, maxPriorityFeePerGas, paymasterAndData: '0x' as Hex, signature: '0x' as Hex }
   const now = Math.floor(Date.now() / 1000)
   const validUntil = now + validSecs
   const validAfter = now - 60
-  op.paymasterAndData = concat([sp.paymaster, encodeAbiParameters([{ type: 'uint48' }, { type: 'uint48' }], [validUntil, validAfter]), await sp.signer.signMessage({ message: { raw: paymasterHash(n, sp.paymaster, op, pmNonce, validUntil, validAfter) } })])
+  if (!n.noPaymaster) op.paymasterAndData = concat([sp.paymaster, encodeAbiParameters([{ type: 'uint48' }, { type: 'uint48' }], [validUntil, validAfter]), await sp.signer.signMessage({ message: { raw: paymasterHash(n, sp.paymaster, op, pmNonce, validUntil, validAfter) } })])
   const hash = getUserOperationHash({ chainId: n.chain.id, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op as UserOperation<'0.6'> })
   return { op, hash }
 }
@@ -323,14 +379,17 @@ export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
   const from = relayer(ctx)
   if (!from) throw new Error('No relayer key.')
   const c = publicClient(n)
+  // Without a paymaster the fee inside the operation is all that pays the relayer back, and a failure inside it does not show in
+  // the gas estimate: run it first. (A wallet not created yet can't be run alone; its balance was checked when this was prepared.)
+  if (n.noPaymaster && op.initCode === '0x') await c.call({ account: entryPoint06Address, to: op.sender, data: op.callData })
   const data = encodeFunctionData({ abi: entryPoint06Abi, functionName: 'handleOps', args: [[op], from.address] })
   const most = handleOpsGas(op)
-  const estimate = await c.estimateGas({ account: from, to: entryPoint06Address, data })
+  const [estimate, fees] = await Promise.all([c.estimateGas({ account: from, to: entryPoint06Address, data }), sendFees(n)])
   const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc, { timeout: 30_000 }) })
   // Monad charges the gas limit, not the gas used: keep the margin small. Its RPC once answered 11.6M for a 1.27M
   // operation (2026-12-25), and the relayer could not cover that limit, so the operation's own limits are the ceiling.
   if ((estimate * 115n) / 100n > most) ctx.log.warn({ network: n.id, estimate: estimate.toString(), most: most.toString() }, 'evm gas estimate above the operation limits: capped')
-  const hash = await w.sendTransaction({ to: entryPoint06Address, data, gas: submitGas(estimate, most) })
+  const hash = await w.sendTransaction({ to: entryPoint06Address, data, gas: submitGas(estimate, most), ...fees })
   // Sent: a slow network is not a refusal. The transaction may still land, so the caller gets the hash back as pending.
   const receipt = await c.waitForTransactionReceipt({ hash, timeout: 90_000 }).catch(() => null)
   if (!receipt) return { hash, success: false, pending: true, explorer: `${n.explorer}/tx/${hash}` }

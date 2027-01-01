@@ -25,7 +25,7 @@ import { buildOperation, ownerOf, ownerSync, paymasterAddress, paymasterHash, pa
 const which = process.argv[2] ?? 'base-sepolia'
 const eth = { symbol: 'ETH', gecko: 'ethereum' }
 const MORE: Record<string, EvmNet> = {
-  ethereum: { id: 'ethereum', name: 'Ethereum', chain: mainnet, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: eth, explorer: '' },
+  ethereum: { id: 'ethereum', name: 'Ethereum', chain: mainnet, rpc: 'https://ethereum-rpc.publicnode.com', usdc: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', native: eth, explorer: '', stateGas: true },
   arbitrum: { id: 'arbitrum', name: 'Arbitrum', chain: arbitrum, rpc: 'https://arbitrum-one-rpc.publicnode.com', usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', native: eth, explorer: '' },
   optimism: { id: 'optimism', name: 'Optimism', chain: optimism, rpc: 'https://optimism-rpc.publicnode.com', usdc: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', native: eth, explorer: '' },
 }
@@ -36,7 +36,7 @@ const net: EvmNet =
     : which in MORE
     ? MORE[which]!
     : which === 'sepolia'
-    ? { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }
+    ? { id: 'sepolia', name: 'Sepolia', chain: sepolia, rpc: 'https://ethereum-sepolia-rpc.publicnode.com', usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '', stateGas: true }
     : { id: 'base-sepolia', name: 'Base Sepolia', chain: baseSepolia, rpc: 'https://sepolia.base.org', usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', native: { symbol: 'ETH', gecko: 'ethereum' }, explorer: '' }
 const c = publicClient(net)
 
@@ -140,7 +140,7 @@ try {
   ok(true, 'handleOps accepts the operation signed by passkey A')
 } catch (e) {
   const raw = revertData(e)
-  ok(false, `handleOps refused passkey A: ${raw ? JSON.stringify(decodeErrorResult({ abi: entryPoint06Abi, data: raw }).args) : ((e as { details?: string }).details ?? (e as Error).message).slice(0, 300)}`)
+  ok(false, `handleOps refused passkey A: ${raw ? String(decodeErrorResult({ abi: entryPoint06Abi, data: raw }).args) : ((e as { details?: string }).details ?? (e as Error).message).slice(0, 300)}`)
 }
 // ...and passkey B, not an owner before the operation, is refused.
 const { op: op2, hash: hash2 } = await buildOperation(net, sp, wallet, first, false, [transferCall(net, 'native', to, 1n)])

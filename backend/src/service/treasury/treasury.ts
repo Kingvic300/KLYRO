@@ -7,7 +7,7 @@
  */
 import { createWalletClient, http, type Address } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { evmNets, relayer, sponsor } from '../../gateway/evm-wallet'
+import { evmNets, relayer, sendFees, sponsor } from '../../gateway/evm-wallet'
 import { usdPrice } from '../../gateway/market'
 import { randomToken } from '../../utils/encoding'
 import { oc } from '../stellar/bridge'
@@ -147,13 +147,14 @@ async function topUpDeposits(ctx: Ctx, targets: Record<string, number>) {
   if (!from || !sp) return
   for (const w of gasWallets(ctx).filter((x) => evmNets(ctx).some((n) => n.id === x.chain))) {
     const n = evmNets(ctx).find((x) => x.id === w.chain)!
+    if (n.noPaymaster) continue // no paymaster there: the relayer's own balance is what pays
     try {
       const [h, price] = await Promise.all([w.read(), usdPrice(ctx, w.gas.gecko)])
       if (!price || targets[w.chain] === undefined) continue
       const add = toUnits(depositGap(targets[w.chain], units(h.relayer?.full ?? 0n, 18) * price, units(h.locked, 18) * price) / price, 18)
       if (add <= 0n || add > h.movableGas) continue
       const c = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc) })
-      const hash = await c.sendTransaction({ to: sp.paymaster as Address, value: add, data: '0xd0e30db0' }) // deposit()
+      const hash = await c.sendTransaction({ to: sp.paymaster as Address, value: add, data: '0xd0e30db0', ...(await sendFees(n)) }) // deposit()
       await ctx.db.query(`insert into treasury_moves (id, kind, from_chain, to_chain, asset, usd, amount_in, deposit_tx, status) values ($1, 'deposit', $2, $2, 'gas', $3, $4, $5, 'done')`, [`trs_${randomToken(8)}`, w.chain, Math.round(units(add, 18) * price * 100) / 100, add.toString(), hash])
     } catch (e) {
       ctx.log.warn({ chain: w.chain, err: (e as Error).message }, 'paymaster top-up failed')

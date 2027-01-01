@@ -7,7 +7,7 @@
 import { Transaction, coinWithBalance } from '@mysten/sui/transactions'
 import { createWalletClient, encodeFunctionData, http, parseAbi, type Address, type Hex } from 'viem'
 import type { Ctx } from '../../configuration/context'
-import { evmNets, expectedGas, paymasterDeposit, publicClient, relayer, sponsor, type EvmNet } from '../../gateway/evm-wallet'
+import { creationExtra, evmNets, expectedGas, paymasterDeposit, publicClient, relayer, sendFees, sponsor, type EvmNet } from '../../gateway/evm-wallet'
 import { COIN, suiNet } from '../../gateway/sui'
 import { muxed } from '../stellar/actions'
 import { balance, paymasterTransfer } from '../stellar/core'
@@ -81,12 +81,13 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: Exclude<PooledId, 'sui' | 'stella
     },
     async firstSend() {
       // Creates the wallet, pays the recipient and Klyro's fee: the same estimate the send itself prices.
-      const f = await c.estimateFeesPerGas()
-      return expectedGas(true, 2) * (f.maxFeePerGas ?? f.gasPrice ?? 0n)
+      const [f, creation] = await Promise.all([c.estimateFeesPerGas(), creationExtra(n)])
+      return (expectedGas(true, 2) + creation) * (f.maxFeePerGas ?? f.gasPrice ?? 0n)
     },
     async pay(asset, to, amount) {
       const w = createWalletClient({ account: from, chain: n.chain, transport: http(n.rpc) })
-      const hash = asset === 'gas' ? await w.sendTransaction({ to: to as Address, value: amount }) : await w.sendTransaction({ to: n.usdc, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [to as Address, amount] }) as Hex })
+      const fees = await sendFees(n)
+      const hash = asset === 'gas' ? await w.sendTransaction({ to: to as Address, value: amount, ...fees }) : await w.sendTransaction({ to: n.usdc, ...fees, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [to as Address, amount] }) as Hex })
       await c.waitForTransactionReceipt({ hash, timeout: 120_000 })
       return hash
     },

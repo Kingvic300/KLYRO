@@ -35,13 +35,13 @@ export async function evmWatchTick(ctx: Ctx): Promise<EvmWatch | null> {
   const networks: EvmWatch['networks'] = []
   for (const n of evmNets(ctx)) {
     try {
-      const [dep, rel, fees] = await Promise.all([paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address }), publicClient(n).estimateFeesPerGas()])
+      const [dep, rel, fees] = await Promise.all([n.noPaymaster ? 0n : paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address }), publicClient(n).estimateFeesPerGas()])
       if (dep === null) continue
       const price = fees.maxFeePerGas ?? 0n
       const alerts: string[] = []
       const prev = before?.networks.find((x) => x.id === n.id)
-      if (prev && fellFast(BigInt(prev.deposit), dep)) alerts.push(`The ${n.name} paymaster deposit fell from ${prev.deposit} to ${dep} wei since the last check. If you did not withdraw it, rotate the relayer key.`)
-      if (lowGas(dep, price, LOW_DEPOSIT_SENDS)) alerts.push(`The ${n.name} paymaster deposit is low. Sends fail when it reaches zero.`)
+      if (!n.noPaymaster && prev && fellFast(BigInt(prev.deposit), dep)) alerts.push(`The ${n.name} paymaster deposit fell from ${prev.deposit} to ${dep} wei since the last check. If you did not withdraw it, rotate the relayer key.`)
+      if (!n.noPaymaster && lowGas(dep, price, LOW_DEPOSIT_SENDS)) alerts.push(`The ${n.name} paymaster deposit is low. Sends fail when it reaches zero.`)
       if (lowGas(rel, price, LOW_RELAYER_SENDS)) alerts.push(`The ${n.name} relayer is low on ${n.native.symbol}.`)
       // Logged when it starts, not again every 15 minutes while it lasts. The summary email lists it until it is fixed.
       for (const a of alerts) if (!prev?.alerts.includes(a)) ctx.log.error({ network: n.id }, a)
