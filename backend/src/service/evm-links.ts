@@ -133,6 +133,7 @@ async function openFor(ctx: Ctx, key: string) {
 /** The claim to sign with the link's key: everything in it to `to`, gas paid by Klyro. */
 export async function prepareClaim(ctx: Ctx, sp: Sponsor, key: string, to: Address, canPay: (n: EvmNet, op: Op06) => Promise<void>) {
   const { n, link, deployed } = await openFor(ctx, key)
+  if (n.userGas) throw unavailable(`Links on ${n.name} can't be opened right now. The money is still in the link.`, 'unsupported')
   await assertChainEnabled(ctx, 'evm', n.id)
   if (link.tries >= MAX_TRIES) throw new ApiError(429, 'limit', 'This link has failed too many times. Ask the sender to cancel it and make a new one.')
   const lower = to.toLowerCase()

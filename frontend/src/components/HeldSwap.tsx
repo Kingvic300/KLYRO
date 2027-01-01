@@ -208,7 +208,7 @@ export function HeldSwap({ coin, start = '', onPick, onDone }: { coin: HeldCoin;
               You get about <b>{order.netUsdc ?? order.expectedUsdc} USDC</b>, at least {order.minNetUsdc ?? order.minUsdc}, after Klyro's {(order.klyroFeeBps / 100).toFixed(2)}%{Number(order.klyroFlatUsdc) ? ` + ${order.klyroFlatUsdc} USDC` : ''}.
             </p>
             <p className="text-dim">
-              Network fee: {review.preview.fee.amount} {review.preview.fee.asset}. Usually takes {bridgeWait()}.
+              Network fee: {review.preview.gas && 'up to '}{review.preview.fee.amount} {review.preview.fee.asset}. Usually takes {bridgeWait()}.
             </p>
             {review.preview.risks.map((r) => (
               <p key={r.code} className={r.level === 'block' ? 'text-bad' : 'text-warn'}>

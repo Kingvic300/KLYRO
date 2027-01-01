@@ -122,6 +122,13 @@ const Env = z.object({
    * gas from its own balance and the send's own fee pays it back in the same transaction. It still needs a small float. Off by default.
    */
   EVM_NO_PAYMASTER_NETWORKS: z.string().default(''),
+  /**
+   * Networks of those where people pay the gas with their own coin and an outside sender (a bundler) submits, comma-separated. Klyro
+   * puts nothing there and takes no fee. Needs EVM_BUNDLER_URL: without it a network listed here is left off. Wins over the one above.
+   */
+  EVM_USER_GAS_NETWORKS: z.string().default(''),
+  /** That sender: an ERC-4337 bundler for EntryPoint v0.6, with {chainId} where the network goes. Holds an API key, so it is a secret. */
+  EVM_BUNDLER_URL: z.string().url().refine((u) => u.startsWith('https://'), 'must be https').optional(),
   /** Who owns the paymaster (can withdraw its deposit): 0x address. Part of its CREATE2 address. */
   EVM_PAYMASTER_OWNER: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
   /** Sponsored operations per wallet per day, per chain. */

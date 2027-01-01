@@ -7,6 +7,7 @@ import { evmDevices, type OwnersPrepared } from '../lib/recoveryCode'
 import { btc, evmWallet, gnoWallet, myAddress, signSuiTransfer, sui, type Device, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
 import { reasonOf } from './RecoveryCode'
+import { GasTopUp } from './GasTopUp'
 import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { toast } from './Toast'
@@ -66,6 +67,7 @@ export function DeviceNetworksPanel({ devices }: { devices: Device[] }) {
           <p className="flex items-center gap-2 font-medium"><NetworkLogo network={net.name} className="size-6" /> {p.preview.title}</p>
           <p className="text-dim">{p.preview.summary}</p>
           {p.preview.risks.map((r) => <p key={r.code} role="alert" className="text-bad">{r.title}. {r.explain}</p>)}
+          {p.preview.gas?.short && <GasTopUp network={net} gas={p.preview.gas} onArrived={() => run('again', async () => setReview({ p: await evmDevices.prepare(wallet, net.id), net }))} />}
           <Button variant="primary" className="w-full" disabled={p.blocked || !!busy} onClick={() => run('confirm', async () => {
             await evmDevices.confirm(p, net, wallet, d.evm!.address)
             toast.success(`${net.name} is up to date`)

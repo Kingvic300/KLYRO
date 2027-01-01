@@ -152,6 +152,8 @@ function FromWallet() {
   const [pick, setPick] = useState(params.get('net') ?? 'stellar')
   const onCoin = routes.filter((r) => r.symbol === coin)
   const chosen = onCoin.find((r) => r.id === pick) ?? onCoin[0]
+  /** The network chosen, when people pay its fee themselves. */
+  const gasNet = evm?.networks.find((n) => n.userGas && chosen?.id.startsWith(`evm:${n.id}:`))
 
   return (
     <div className="space-y-4">
@@ -166,6 +168,7 @@ function FromWallet() {
         ]}
       />
       <CoinNetwork routes={routes} coin={coin} chosen={chosen} onChange={(c, id) => (setCoin(c), setPick(id))} directNote="Your own address there" />
+      {gasNet && <p className="text-sm text-dim">{gasNet.name} charges its own fee in {gasNet.native}. You need a little {gasNet.native} there to send from it later, and Send can top it up for you.</p>}
 
       {!chosen ? null : chosen.id === 'stellar' ? (
         <StellarDeposit />

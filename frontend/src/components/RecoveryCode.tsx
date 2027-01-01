@@ -9,6 +9,7 @@ import { evmOwnerOf, newCode, readCode, readHalf, splitCode, suiOwnerOf } from '
 import { explainPasskeyError } from '../lib/passkey'
 import { myAddress, myPasskey, rememberSuiCode, signSuiTransfer, sui, suiCodes, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
+import { GasTopUp } from './GasTopUp'
 import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { toast } from './Toast'
@@ -133,6 +134,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
         <p className="flex items-center gap-2 font-medium"><NetworkLogo network={net.name} className="size-6" /> {p.preview.title}</p>
         <p className="text-dim">{p.preview.summary}</p>
         {p.preview.risks.map((r) => <p key={r.code} role="alert" className="text-bad">{r.title}. {r.explain}</p>)}
+          {p.preview.gas?.short && <GasTopUp network={net} gas={p.preview.gas} onArrived={() => void prepare(net, owner)} />}
         <Button variant="primary" className="w-full" disabled={p.blocked || !!busy} onClick={() => run('confirm', async () => {
           await evmCode.confirm(p, net, wallet, home.evm!.address, owner)
           toast.success(owner ? `${net.name} is covered by your code` : `Your code no longer opens ${net.name}`)

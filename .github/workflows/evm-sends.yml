@@ -5,7 +5,7 @@ name: evm-sends
 on:
   push:
     branches: ['ci/**']
-    paths: ['backend/src/gateway/evm*.ts', 'backend/scripts/evm-*.ts', 'sdk/src/verify-evm.ts', '.github/workflows/evm-sends.yml']
+    paths: ['backend/src/gateway/evm*.ts', 'backend/src/gateway/bundler.ts', 'backend/scripts/evm-*.ts', 'sdk/src/verify-evm.ts', '.github/workflows/evm-sends.yml']
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,10 @@ jobs:
       - name: Without a paymaster
         working-directory: backend
         run: npx tsx scripts/evm-no-paymaster-check.ts ${{ matrix.network }}
+      - name: With the person's own gas and a bundler
+        if: always()
+        working-directory: backend
+        run: npx tsx scripts/evm-user-gas-check.ts ${{ matrix.network }}
       - name: With a paymaster
         if: always()
         working-directory: backend

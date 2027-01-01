@@ -5,7 +5,7 @@ import { fromB64url } from './bytes'
 import type { SolInfo } from './solTx'
 import { signChallenge } from './passkey'
 import { evmOwnerOf, joinHalves, readCode, readHalf, seal, signSuiWithCode, signWithCode, suiOwnerOf, unseal, vaultId, type Vault } from './recoveryKey'
-import { assertionWire, call, checkSuiBytes, evmWallet, isWalletSuiAccount, myAddress, myPasskey, rememberSuiCode, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
+import { assertionWire, call, checkSuiBytes, evmWallet, isWalletSuiAccount, myAddress, myPasskey, ownGasOf, rememberSuiCode, passkeyOwners, StellarError, type EvmAsset, type EvmNetwork, type EvmPrepared } from './stellar'
 
 /* ------------------------------------------------------------------ saving it, signed by a passkey */
 
@@ -84,7 +84,7 @@ async function checkOwners(p: OwnersPrepared, net: EvmNetwork, wallet: string, s
   if (!p.challenge || !p.op || !p.request) throw unverifiable()
   const { checkEvmOwners } = await import('@klyro/sdk/verify/evm')
   try {
-    checkEvmOwners({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender, owners: await passkeyOwners(wallet), recovery, fee: p.preview.fee.amount, feeAsset: p.request.asset, native: net.native, usdc: net.usdc })
+    checkEvmOwners({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender, owners: await passkeyOwners(wallet), recovery, fee: p.preview.fee.amount, feeAsset: p.request.asset, ownGas: ownGasOf(p.preview, net), native: net.native, usdc: net.usdc })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)
   }
@@ -152,7 +152,7 @@ export const byCode = {
     if (move) {
       const { checkEvmSend } = await import('@klyro/sdk/verify/evm')
       try {
-        checkEvmSend({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender: vault.evm, to: move.to, asset: move.asset, amount: p.request.amount, native: net.native, usdc: net.usdc, fee: p.preview.fee.amount, owners: [] })
+        checkEvmSend({ op: p.op, chainId: net.chainId, challenge: p.challenge, sender: vault.evm, to: move.to, asset: move.asset, amount: p.request.amount, native: net.native, usdc: net.usdc, fee: p.preview.fee.amount, ownGas: ownGasOf(p.preview, net), owners: [] })
       } catch (e) {
         throw new StellarError((e as Error).message, 'payload_mismatch', 400)
       }

@@ -34,6 +34,7 @@ export async function evmWatchTick(ctx: Ctx): Promise<EvmWatch | null> {
   const before = JSON.parse((await ctx.redis.get(KEY)) ?? 'null') as EvmWatch | null
   const networks: EvmWatch['networks'] = []
   for (const n of evmNets(ctx)) {
+    if (n.userGas) continue // Klyro holds nothing there to watch
     try {
       const [dep, rel, fees] = await Promise.all([n.noPaymaster ? 0n : paymasterDeposit(n, sp.paymaster), publicClient(n).getBalance({ address: sp.signer.address }), publicClient(n).estimateFeesPerGas()])
       if (dep === null) continue

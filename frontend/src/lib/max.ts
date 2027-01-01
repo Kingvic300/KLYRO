@@ -17,8 +17,13 @@ const KEEP_ON: Record<string, Record<string, number>> = {
   sol: { USDC: 0, USDT: 0, SOL: 0.002 },
 }
 
+/** Networks whose fee is paid in their own coin whatever is sent, as the server says: all of any other coin can go. */
+let userGas = new Set<string>()
+export const setUserGas = (ids: string[]) => void (userGas = new Set(ids))
+
 /** What "Max" puts in the amount box: the balance less what is kept, never below zero. */
 export function maxSpend(balance: string, asset: string, where?: string) {
+  if (where && userGas.has(where) && (asset === 'USDC' || asset === 'USDT')) return balance
   const keep = (where && KEEP_ON[where]?.[asset]) ?? KEEP[asset]
   if (!keep) return balance
   // Whole stroops (7 places), so subtracting never leaves a float tail.

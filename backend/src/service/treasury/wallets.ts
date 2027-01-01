@@ -98,6 +98,7 @@ function evmWallet(ctx: Ctx, n: EvmNet & { id: Exclude<PooledId, 'sui' | 'stella
 export function gasWallets(ctx: Ctx): GasWallet[] {
   const out: GasWallet[] = []
   if (ctx.cfg.STELLAR_NETWORK === 'mainnet') for (const n of evmNets(ctx)) {
+    if (n.userGas) continue // people pay their own gas there: Klyro keeps nothing
     // A network without 1Click asset ids can't be pooled: it is left out instead of breaking the round.
     if (!pooled(n.id)) continue
     const w = evmWallet(ctx, n as EvmNet & { id: Exclude<PooledId, 'sui' | 'stellar'> })

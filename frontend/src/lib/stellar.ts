@@ -10,6 +10,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { getStarkKey, grindKey, sign as starkSign } from '@scure/starknet'
 import { API_URL } from './api'
 import { evmFromInj } from './injective'
+import { setUserGas } from './max'
 import { isStellarAddress, strkey, strkeyDecode } from './strkey'
 import { fromB64, fromB64url, toB64url } from './bytes'
 import { capabilities, discoverAssertion, signChallenge, type PasskeyRecord, type PrfAsk } from './passkey'
@@ -1429,6 +1430,8 @@ export interface EvmNetwork {
   toStellar?: boolean
   /** USDC there can be swapped to the network's own coin, in this wallet. */
   toNative?: boolean
+  /** The person pays this network's fee with its own coin, whatever they send. Klyro takes nothing. */
+  userGas?: boolean
 }
 /** The coins a wallet holds on this network, by what the server and the screen call them. */
 export const evmCoins = (n: Pick<EvmNetwork, 'native' | 'usdt'>): { asset: EvmAsset; symbol: string }[] => [{ asset: 'USDC', symbol: 'USDC' }, ...(n.usdt ? [{ asset: 'USDT' as const, symbol: 'USDT' }] : []), { asset: 'native', symbol: n.native }]
@@ -1444,7 +1447,7 @@ export interface EvmPrepared {
   challenge: string | null
   op?: Record<string, string>
   blocked: boolean
-  preview: { title: string; summary: string; risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[]; fee: { amount: string; asset: string; usd: number } }
+  preview: { title: string; summary: string; risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[]; fee: { amount: string; asset: string; usd: number }; /** Set where the person pays the network themselves: `fee` is then the most it can cost. `short`: what they must add first. */ gas?: { max: string; credit: string; short?: string; shortUsd?: number } }
   /** A swap to USDC on the network itself: what is burned to Stellar, its pool, and the least and likeliest USDC. */
   swap?: { minOut: string; tier: number; least: string; expected: string }
   /** USDC to the network's own coin: the least and likeliest amount. */
@@ -1490,7 +1493,11 @@ export const evmLinks = {
 }
 
 export const evmWallet = {
-  config: () => call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config'),
+  config: () =>
+    call<{ enabled: boolean; networks?: EvmNetwork[] }>('GET', '/v1/evm/wallet/config').then((c) => {
+      setUserGas((c.networks ?? []).filter((n) => n.userGas).map((n) => n.id))
+      return c
+    }),
   home: (address: string) => call<{ address: string; networks: { id: string; name: string; deployed?: boolean; /** Its owners are the wallet's passkeys now; null while it is not deployed. */ inSync?: boolean | null; /** The recovery code's address there. */ recovery?: string | null; balances?: Record<string, string>; error?: string }[] }>('GET', `/v1/stellar/accounts/${address}/evm`, undefined, true),
   prepare: (body: { wallet: string; publicKey: string; network: string; to?: string; asset: EvmAsset; amount: string; burn?: { recipient: string }; toNative?: true }) => call<EvmPrepared>('POST', '/v1/evm/wallet/prepare', body),
   /** What USDC buys of the network's own coin there now. */
@@ -1523,6 +1530,12 @@ export async function cancelEvmLink(wallet: string, l: EvmLinkItem) {
   return evmWallet.submit(p.id, rec.publicKey, assertionWire(a))
 }
 
+/** Whether the person pays the network themselves. The fee shown has to be in that network's coin, since that is what will be taken. */
+export function ownGasOf(preview: Pick<EvmPrepared['preview'], 'fee' | 'gas'>, network: Pick<EvmNetwork, 'native'>) {
+  if (preview.gas && preview.fee.asset !== network.native) throw new StellarError('The network fee shown is in the wrong coin. Nothing was signed.', 'payload_mismatch', 400)
+  return !!preview.gas
+}
+
 /** Checks the operation on this device against what was asked and the passkeys on Stellar, then signs and sends it. */
 /** `burn`: USDC to this wallet's own Stellar account through Circle. The recipient is this device's own account, never the server's word. */
 export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?: string; asset: EvmAsset; amount: string; burn?: boolean; /** USDC to the network's own coin. */ toNative?: boolean; /** This wallet's address there, for a swap. */ from?: string; /** A claim link's key: the money must go to that link, which only this wallet can take back. */ link?: string }) {
@@ -1530,6 +1543,7 @@ export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?:
   const wallet = myAddress()
   if (!rec || !wallet) throw new StellarError('This device has no fingerprint or face sign-in for Klyro.', 'no_passkey', 400)
   if (!p.id || !p.challenge || !p.op) throw new StellarError('This request cannot be checked on this device. Update Klyro and try again.', 'unverifiable', 400)
+  const ownGas = ownGasOf(p.preview, asked.network)
   const [{ checkEvmSend, evmLinkAddress, checkEvmBurn, checkEvmSwapBurn, checkEvmKyberSwap }, owners] = await Promise.all([import('@klyro/sdk/verify/evm'), passkeyOwners(wallet)])
   try {
     if (asked.toNative) {
@@ -1539,7 +1553,7 @@ export async function sendEvm(p: EvmPrepared, asked: { network: EvmNetwork; to?:
       if (!p.swap || !asked.from) throw new Error('This swap cannot be checked on this device. Nothing was signed.')
       checkEvmSwapBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, swap: asked.amount, amount: p.swap.minOut, tier: p.swap.tier, recipient: wallet, sender: asked.from, fee: p.preview.fee.amount, native: asked.network.native, owners })
     } else if (asked.burn) checkEvmBurn({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, amount: asked.amount, recipient: wallet, fee: p.preview.fee.amount, owners })
-    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.link ? evmLinkAddress(asked.link, p.op.sender!) : asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, owners })
+    else checkEvmSend({ op: p.op, chainId: asked.network.chainId, challenge: p.challenge, to: asked.link ? evmLinkAddress(asked.link, p.op.sender!) : asked.to!, asset: asked.asset, amount: asked.amount, native: asked.network.native, usdc: asked.network.usdc, fee: p.preview.fee.amount, ownGas, owners })
   } catch (e) {
     throw new StellarError((e as Error).message, 'payload_mismatch', 400)
   }

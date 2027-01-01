@@ -16,7 +16,8 @@ export function useEvmHome() {
     const cfg = await evmWallet.config().catch(() => null)
     if (!cfg?.enabled || !wallet) return setHome({ enabled: false, canSend: false, networks: [] })
     const h = await evmWallet.home(wallet).catch(() => null)
-    const networks = (cfg.networks ?? []).flatMap((net) => {
+    // Whoever opens a link has no coin yet to pay a network's fee with, so only where Klyro pays it.
+    const networks = (cfg.networks ?? []).filter((net) => !net.userGas).flatMap((net) => {
       const balances = h?.networks.find((x) => x.id === net.id)?.balances
       return balances ? [{ net, balances }] : []
     })

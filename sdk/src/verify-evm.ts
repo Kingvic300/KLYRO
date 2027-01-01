@@ -56,6 +56,8 @@ export interface EvmCheck {
   owners: string[]
   /** The wallet the operation must spend from, when the caller knows it. */
   sender?: string
+  /** The wallet pays the network itself, and Klyro takes no fee: `fee` is then the most that can cost, in the network's own coin. */
+  ownGas?: boolean
 }
 
 const fail = (why: string): never => {
@@ -69,7 +71,7 @@ interface Inspected { sender: Address; payload: { target: Address; value: bigint
  * `recovery` is the recovery code's address: undefined (every ordinary send) means it may not be touched at all,
  * null that it is being turned off, an address that this one alone is being set.
  */
-function inspect(c: { op: Record<string, string>; chainId: number; challenge: string; owners: string[]; sender?: string; recovery?: string | null }): Inspected {
+function inspect(c: { op: Record<string, string>; chainId: number; challenge: string; owners: string[]; sender?: string; recovery?: string | null; /** The most the review said the wallet pays the network itself, and in which coin. */ gas?: { most: string; native: string } }): Inspected {
   const op = c.op
   const sender = getAddress(op.sender!)
   if (c.sender && !same(c.sender, sender)) fail('The transaction is for a different wallet')
@@ -91,7 +93,14 @@ function inspect(c: { op: Record<string, string>; chainId: number; challenge: st
   // Without a paymaster the wallet itself would pay the gas, at whatever price the server set. At a price of zero it can pay
   // nothing: the sender of the transaction does, and the fee shown is an ordinary payment checked below.
   const free = full.paymasterAndData === '0x' && full.maxFeePerGas === 0n && full.maxPriorityFeePerGas === 0n
-  if (!free && (full.paymasterAndData.length < 42 || /^0x0{40}/.test(full.paymasterAndData))) fail('The transaction would pay its gas from your wallet')
+  if (c.gas) {
+    // The EntryPoint (v0.6) takes exactly this before it runs the operation, and can't charge more after.
+    const most = (full.callGasLimit + full.verificationGasLimit + full.preVerificationGas) * full.maxFeePerGas
+    const cap = EVM_MAX_FEE[c.gas.native as keyof typeof EVM_MAX_FEE]
+    if (full.paymasterAndData !== '0x') fail('The transaction names someone else to pay its gas')
+    if (!cap || most > parseUnits(cap, 18)) fail(`The ${c.gas.native} network fee is too high`)
+    if (most > parseUnits(c.gas.most, 18)) fail('The network fee is more than the one shown')
+  } else if (!free && (full.paymasterAndData.length < 42 || /^0x0{40}/.test(full.paymasterAndData))) fail('The transaction would pay its gas from your wallet')
 
   const outer = decodeFunctionData({ abi: WALLET, data: full.callData })
   const calls =
@@ -124,13 +133,13 @@ function inspect(c: { op: Record<string, string>; chainId: number; challenge: st
 }
 
 export function checkEvmSend(c: EvmCheck): void {
-  const { payload } = inspect(c)
+  const { payload } = inspect({ ...c, gas: c.ownGas ? { most: c.fee, native: c.native } : undefined })
   const decimals = c.asset === 'native' ? 18 : 6
   const symbol = c.asset === 'native' ? c.native : c.asset
   const token = tokenOf(c.asset, c)
   const cap = EVM_MAX_FEE[symbol as keyof typeof EVM_MAX_FEE]
   const amount = parseUnits(c.amount, decimals)
-  const fee = parseUnits(c.fee, decimals)
+  const fee = c.ownGas ? 0n : parseUnits(c.fee, decimals)
   if (!cap || fee > parseUnits(cap, decimals)) fail(`The ${symbol} fee is too high`)
 
   const transfers: { to: string; amount: bigint }[] = []
@@ -146,6 +155,11 @@ export function checkEvmSend(c: EvmCheck): void {
   }
   // Exactly two payments, in the server's order: yours, then Klyro's fee.
   const [pay, charge, ...more] = transfers
+  if (c.ownGas) {
+    if (!pay || charge) fail('The transaction does not make exactly your payment')
+    if (!same(pay!.to, c.to) || pay!.amount !== amount) fail('The transaction pays a different address or amount')
+    return
+  }
   if (!pay || !charge || more.length) fail('The transaction does not make exactly your payment and the fee')
   if (!same(pay!.to, c.to) || pay!.amount !== amount) fail('The transaction pays a different address or amount')
   if (charge!.amount !== fee) fail('The fee differs from the one shown')
@@ -164,11 +178,17 @@ export interface EvmOwnersCheck {
   feeAsset: 'native' | 'USDC' | 'USDT'
   native: string
   usdc: string
+  /** As in a send: no fee to Klyro, and `fee` is the most the network can take. */
+  ownGas?: boolean
 }
 
 /** A change to who controls the wallet: only its Stellar passkeys and the given recovery address, and one fee. No other payment. */
 export function checkEvmOwners(c: EvmOwnersCheck): void {
-  const { payload } = inspect(c)
+  const { payload } = inspect({ ...c, gas: c.ownGas ? { most: c.fee, native: c.native } : undefined })
+  if (c.ownGas) {
+    if (payload.length) fail('The transaction does more than change who can open your wallet')
+    return
+  }
   const native = c.feeAsset === 'native'
   const decimals = native ? 18 : 6
   const cap = EVM_MAX_FEE[(native ? c.native : c.feeAsset) as keyof typeof EVM_MAX_FEE]

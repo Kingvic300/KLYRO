@@ -6,7 +6,8 @@
  *
  * Gas: KlyroPaymaster (contracts/evm) pays for operations Klyro's server built and signed, deployed by
  * CREATE2 at one address on every chain. Klyro submits them itself (EntryPoint.handleOps) from
- * EVM_RELAYER_KEY, which is refunded by the EntryPoint from the paymaster's deposit.
+ * EVM_RELAYER_KEY, which is refunded by the EntryPoint from the paymaster's deposit. On EVM_USER_GAS_NETWORKS Klyro takes no part:
+ * the wallet pays the EntryPoint with its own coin, and an outside bundler submits.
  *
  * Checked on-chain 2026-12-11: the factory 0x0BA5…428a, implementation 0x0001…9e72 (removeOwnerAtIndex
  * (uint256,bytes): v1.1) and EntryPoint v0.6 are deployed on Ethereum, Base, Monad, Sepolia and Base Sepolia.
@@ -34,6 +35,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { arbitrum, avalanche, base, baseSepolia, injective, mainnet as ethereum, monad, optimism, polygon, sepolia, type Chain } from 'viem/chains'
 import { KLYRO_PAYMASTER as paymasterArtifact } from './klyro-paymaster.artifact'
 import type { Ctx } from '../configuration/context'
+import { bundlerAt, BundlerError, rpcOp, type Bundler } from './bundler'
 import { EVM_USDT } from '@klyro/sdk/verify/evm'
 import { CB_FACTORY, passkeyOwner, smartWalletAddress } from './evm'
 
@@ -55,6 +57,8 @@ export interface EvmNet {
   gas?: { verify: bigint; usdc: bigint }
   /** Klyro has no paymaster here (EVM_NO_PAYMASTER_NETWORKS): operations carry a gas price of zero and the relayer pays for them. */
   noPaymaster?: boolean
+  /** People pay the gas here with their own coin, and this bundler sends (EVM_USER_GAS_NETWORKS). A function, so its URL is never printed. */
+  userGas?: Bundler
   /** Ethereum itself: new accounts and storage cost several times more from the Glamsterdam upgrade on (EIP-8037), so what they cost is asked. */
   stateGas?: boolean
 }
@@ -94,7 +98,12 @@ const NETS: Record<'mainnet' | 'testnet', EvmNet[]> = {
 export const evmNets = (ctx: Ctx) => {
   const on = new Set(ctx.cfg.EVM_WALLET_NETWORKS.split(',').map((x) => x.trim()))
   const bare = new Set((ctx.cfg.EVM_NO_PAYMASTER_NETWORKS ?? '').split(',').map((x) => x.trim()))
-  return NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'].filter((n) => on.has(n.id)).map((n) => (bare.has(n.id) ? { ...n, noPaymaster: true } : n))
+  const own = new Set((ctx.cfg.EVM_USER_GAS_NETWORKS ?? '').split(',').map((x) => x.trim()))
+  const bundler = ctx.cfg.EVM_BUNDLER_URL
+  return NETS[ctx.cfg.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet']
+    // With nobody to send there, money could arrive and not leave: the network stays off.
+    .filter((n) => on.has(n.id) && (!own.has(n.id) || !!bundler))
+    .map((n) => (own.has(n.id) ? { ...n, userGas: bundlerAt(bundler!, n.chain.id, ctx.fetch) } : bare.has(n.id) ? { ...n, noPaymaster: true } : n))
 }
 export const evmNet = (ctx: Ctx, id: string) => evmNets(ctx).find((n) => n.id === id) ?? null
 
@@ -307,15 +316,17 @@ function limits(n: EvmNet, deploying: boolean, calls: { to: Address; data: Hex; 
  *
  * Where there is no paymaster the gas price is zero instead: the EntryPoint then asks the wallet for nothing, and the relayer
  * pays. Such an operation has no end time of its own (the paymaster's signature had one): only another with the same nonce stops it.
+ * Where people pay their own gas it has the network's price, and the same is true of its end time.
  */
 export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, first: Hex | Hex[], deployed: boolean, calls: { to: Address; value: bigint; data: Hex; gas?: bigint }[], validSecs = 300) {
   const c = publicClient(n)
   const callData = calls.length === 1 ? encodeFunctionData({ abi: WALLET_ABI, functionName: 'execute', args: [calls[0].to, calls[0].value, calls[0].data] }) : encodeFunctionData({ abi: WALLET_ABI, functionName: 'executeBatch', args: [calls.map((x) => ({ target: x.to, value: x.value, data: x.data }))] })
   const initCode: Hex = deployed ? '0x' : concat([CB_FACTORY as Address, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createAccount', args: [typeof first === 'string' ? [first] : first, 0n] })])
+  const sponsored = !n.noPaymaster && !n.userGas
   const [nonce, fees, pmNonce, creation] = await Promise.all([
     c.readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'getNonce', args: [address, 0n] }),
-    n.noPaymaster ? null : c.estimateFeesPerGas(),
-    n.noPaymaster ? 0n : c.readContract({ address: sp.paymaster, abi: PAYMASTER_ABI, functionName: 'senderNonce', args: [address] }),
+    n.noPaymaster ? null : n.userGas ? userGasPrice(n) : c.estimateFeesPerGas(),
+    !sponsored ? 0n : c.readContract({ address: sp.paymaster, abi: PAYMASTER_ABI, functionName: 'senderNonce', args: [address] }),
     creationExtra(n),
   ])
   const maxPriorityFeePerGas = fees?.maxPriorityFeePerGas ?? 0n
@@ -324,9 +335,84 @@ export async function buildOperation(n: EvmNet, sp: Sponsor, address: Address, f
   const now = Math.floor(Date.now() / 1000)
   const validUntil = now + validSecs
   const validAfter = now - 60
-  if (!n.noPaymaster) op.paymasterAndData = concat([sp.paymaster, encodeAbiParameters([{ type: 'uint48' }, { type: 'uint48' }], [validUntil, validAfter]), await sp.signer.signMessage({ message: { raw: paymasterHash(n, sp.paymaster, op, pmNonce, validUntil, validAfter) } })])
+  // The wallet pays what it uses, so the room for surprises is smaller: it has to hold all of it up front.
+  if (n.userGas) op.verificationGasLimit = (deployed ? USER_GAS_VERIFY : USER_GAS_CREATE + (creation * 3n) / 2n) + (n.gas?.verify ?? 0n)
+  if (sponsored) op.paymasterAndData = concat([sp.paymaster, encodeAbiParameters([{ type: 'uint48' }, { type: 'uint48' }], [validUntil, validAfter]), await sp.signer.signMessage({ message: { raw: paymasterHash(n, sp.paymaster, op, pmNonce, validUntil, validAfter) } })])
   const hash = getUserOperationHash({ chainId: n.chain.id, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op as UserOperation<'0.6'> })
   return { op, hash }
+}
+
+/* ------------------------------------------------------------------ gas paid by the person */
+
+/** What checking a passkey may use where the wallet pays: measured 2027-01-01 by scripts/evm-user-gas-check.ts, with room to spare. */
+const USER_GAS_VERIFY = 200_000n
+const USER_GAS_CREATE = 520_000n
+
+/** The gas price to offer: the network's own, or the bundler's when it asks for more (Pimlico refuses less than its own). */
+async function userGasPrice(n: EvmNet) {
+  const [own, asked] = await Promise.all([
+    publicClient(n).estimateFeesPerGas(),
+    n.userGas!<{ standard?: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } } | null>('pimlico_getUserOperationGasPrice', []).then((r) => r?.standard, () => undefined),
+  ])
+  const most = (a: bigint, b?: Hex) => (b && BigInt(b) > a ? BigInt(b) : a)
+  return { gasPrice: undefined, maxFeePerGas: most(own.maxFeePerGas ?? 0n, asked?.maxFeePerGas), maxPriorityFeePerGas: most(own.maxPriorityFeePerGas ?? 0n, asked?.maxPriorityFeePerGas) }
+}
+
+/** The most an operation can cost a wallet that pays for itself: what the EntryPoint (v0.6) asks for before it runs, and its ceiling after. */
+export const mostGasCost = (op: Pick<Op06, 'callGasLimit' | 'verificationGasLimit' | 'preVerificationGas' | 'maxFeePerGas'>) => (op.callGasLimit + op.verificationGasLimit + op.preVerificationGas) * op.maxFeePerGas
+
+/** What this wallet has at the EntryPoint: gas it paid for and did not use. The next operation uses it first. */
+export const gasCredit = (n: EvmNet, address: Address) => publicClient(n).readContract({ address: entryPoint06Address, abi: entryPoint06Abi, functionName: 'balanceOf', args: [address] })
+
+/** A signature of a real one's shape and length, that opens nothing: for asking what an operation would use. */
+const STUB_SIGNATURE = walletSignature(
+  0,
+  new Uint8Array(37).fill(255),
+  new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge: 'f'.repeat(43), origin: 'https://klyro.usestakesync.xyz', crossOrigin: false })),
+  new Uint8Array(64).fill(0x55),
+)
+
+/** The bundler's own count of the gas, on top of ours where it is more. Throws when it says the payment itself would fail. */
+export async function askGas(n: EvmNet, op: Op06) {
+  const r = await n.userGas!<{ preVerificationGas: Hex; callGasLimit: Hex }>('eth_estimateUserOperationGas', [rpcOp({ ...op, signature: STUB_SIGNATURE }), entryPoint06Address])
+  const more = (ours: bigint, theirs: Hex) => (BigInt(theirs) > ours ? BigInt(theirs) : ours)
+  // All of preVerificationGas is charged, used or not: take theirs and a tenth, not our round number.
+  const next = { ...op, callGasLimit: more(op.callGasLimit, r.callGasLimit), preVerificationGas: (BigInt(r.preVerificationGas) * 11n) / 10n }
+  return { op: next, hash: operationHash(n, next) }
+}
+
+export const operationHash = (n: EvmNet, op: Op06) => getUserOperationHash({ chainId: n.chain.id, entryPointAddress: entryPoint06Address, entryPointVersion: '0.6', userOperation: op as UserOperation<'0.6'> })
+
+/** How an operation sent by the bundler ended, or null while nobody can say. The bundler finds the transaction; the network's own node says what it did. */
+export async function operationResult(n: EvmNet, opHash: Hex): Promise<{ hash: Hex; success: boolean } | null> {
+  const found = await n.userGas?.<{ receipt?: { transactionHash?: Hex } } | null>('eth_getUserOperationReceipt', [opHash]).catch(() => null)
+  const hash = found?.receipt?.transactionHash
+  const receipt = hash ? await publicClient(n).getTransactionReceipt({ hash }).catch(() => null) : null
+  // A transaction without this very operation in it is not an answer about it.
+  if (!receipt || !opEvent(receipt, opHash)) return null
+  return { hash: hash!, success: wentThrough(receipt, opHash) }
+}
+
+/** Hands a signed operation to the bundler and waits for it. `hash` is '' while the transaction that carried it is not known. */
+async function submitByBundler(n: EvmNet, op: Op06, waitMs: number) {
+  const opHash = operationHash(n, op)
+  // The bundler checks the signature and the gas, not the payment inside. Run that first, or the gas is spent on a send that fails.
+  if (op.initCode === '0x') await publicClient(n).call({ account: entryPoint06Address, to: op.sender, data: op.callData })
+  await n.userGas!<Hex>('eth_sendUserOperation', [rpcOp(op), entryPoint06Address]).catch((e: unknown) => {
+    // No answer is not a no: it may have been taken, so look for it below.
+    if (e instanceof BundlerError && !e.refused) return
+    if (/already known/i.test((e as Error).message)) return
+    throw e
+  })
+  for (const end = Date.now() + waitMs; ; ) {
+    const r = await operationResult(n, opHash)
+    if (r) return { hash: r.hash as string, opHash, success: r.success, pending: false, explorer: `${n.explorer}/tx/${r.hash}` }
+    if (Date.now() >= end) break
+    await new Promise((ok) => setTimeout(ok, 3_000))
+  }
+  const tx = await landed(n, opHash)
+  if (tx) return { hash: tx as string, opHash, success: true, pending: false, explorer: `${n.explorer}/tx/${tx}` }
+  return { hash: '', opHash, success: false, pending: true, explorer: `${n.explorer}/address/${op.sender}` }
 }
 
 /** KlyroPaymaster.getHash, computed here (the contract checks the same). */
@@ -375,7 +461,8 @@ export function submitGas(estimate: bigint, most: bigint) {
 }
 
 /** Submits a signed operation from Klyro's relayer and waits for it. Simulated first, so a bad one costs nothing. */
-export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
+export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06, waitMs = 90_000): Promise<{ hash: string; opHash?: Hex; success: boolean; pending: boolean; explorer: string }> {
+  if (n.userGas) return submitByBundler(n, op, waitMs)
   const from = relayer(ctx)
   if (!from) throw new Error('No relayer key.')
   const c = publicClient(n)
@@ -395,9 +482,13 @@ export async function submitOperation(ctx: Ctx, n: EvmNet, op: Op06) {
   if (!receipt) return { hash, success: false, pending: true, explorer: `${n.explorer}/tx/${hash}` }
   return { hash, success: wentThrough(receipt), pending: false, explorer: `${n.explorer}/tx/${hash}` }
 }
+type Logs = { address: string; topics: readonly string[]; data: string }[]
+/** `opHash`: which one, in a bundler's transaction, where there can be several people's. */
+const opEvent = (receipt: { logs: Logs }, opHash?: string) =>
+  receipt.logs.find((l) => l.address.toLowerCase() === entryPoint06Address.toLowerCase() && l.topics[0] === USER_OP_EVENT && (!opHash || l.topics[1]?.toLowerCase() === opHash.toLowerCase()))
 /** Whether the operation in this transaction did what was asked: the transaction can succeed while the operation inside it fails. */
-export function wentThrough(receipt: { status: string; logs: { address: string; topics: readonly string[]; data: string }[] }) {
-  const event = receipt.logs.find((l) => l.address.toLowerCase() === entryPoint06Address.toLowerCase() && l.topics[0] === USER_OP_EVENT)
+export function wentThrough(receipt: { status: string; logs: Logs }, opHash?: string) {
+  const event = opEvent(receipt, opHash)
   return receipt.status === 'success' && !!event && BigInt(`0x${event.data.slice(2 + 64 * 1, 2 + 64 * 2)}`) === 1n
 }
 /** UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed) */

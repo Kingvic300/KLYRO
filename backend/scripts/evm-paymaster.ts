@@ -30,6 +30,10 @@ const pm = paymasterAddress(from.address, owner)
 console.log(`relayer (deployer, signer): ${from.address}\nowner: ${owner}\npaymaster (every chain): ${pm}\n${send ? 'SENDING' : 'dry run (add --send to spend)'}\n`)
 
 for (const n of evmNets(ctx)) {
+  if (n.userGas) {
+    console.log(`${n.name}: people pay their own gas (EVM_USER_GAS_NETWORKS). Nothing to deploy, deposit or fund.`)
+    continue
+  }
   if (n.noPaymaster) {
     console.log(`${n.name}: runs without a paymaster (EVM_NO_PAYMASTER_NETWORKS). Only the relayer needs ${n.native.symbol} there.`)
     continue

@@ -164,10 +164,12 @@ function Money({ open, secret }: { open: Opened; secret: () => Uint8Array }) {
   const moveEvm = (n: Opened['networks'][number], asset: EvmAsset, to: string) =>
     prepare(async () => {
       const p = await byCode.prepare(secret(), n.id, { to, asset })
-      const symbol = p.preview.fee.asset
+      if (p.blocked) throw new Error(p.preview.risks[0]?.explain ?? 'This cannot be done right now.')
+      // Where the network's fee is paid in its own coin, that is not always the coin being moved.
+      const symbol = p.preview.gas ? evmCoins(n.net!).find((c) => c.asset === asset)!.symbol : p.preview.fee.asset
       return {
         title: p.preview.title, symbol, network: n.name,
-        lines: [['To', to], ['They receive', `${p.request!.amount} ${symbol}`], ['Fee', `${p.preview.fee.amount} ${symbol}`]],
+        lines: [['To', to], ['They receive', `${p.request!.amount} ${symbol}`], ['Fee', `${p.preview.gas ? 'Up to ' : ''}${p.preview.fee.amount} ${p.preview.fee.asset}`]],
         note: `On ${n.name}. This cannot be undone.`,
         run: async () => (await byCode.confirm(secret(), vault, p, n.net!, { to, asset })).explorer,
       }

@@ -57,6 +57,40 @@ fee in the send (USDC, USDT or ETH) pays the relayer back in the same transactio
 `npx tsx scripts/evm-no-paymaster-check.ts sepolia` (or `ethereum`) runs whole sends against the live network in simulation and
 spends nothing. The `evm-sends` workflow runs it on GitHub.
 
+## Ethereum with nothing of Klyro's
+
+`EVM_USER_GAS_NETWORKS=ethereum` with `EVM_BUNDLER_URL` (and `ethereum` in `EVM_WALLET_NETWORKS`): the wallet pays the network in its own
+ETH, and an outside bundler submits. Klyro needs no deposit, no float and no ETH there, and takes no fee. It wins over
+`EVM_NO_PAYMASTER_NETWORKS`. Without the URL the network stays off, since money could arrive and not leave.
+
+To turn it on:
+
+1. Make an API key at a bundler that takes EntryPoint v0.6 (checked with Pimlico on 2027-01-01). Its public URL is for tests only.
+2. Set the three settings on the server, recreate `klyro-api`, and make one small real send. So far every send has been a simulation.
+
+3. Change the lines that say no gas coin is ever needed: `Terms.tsx`, `Landing.tsx`, `Portfolio.tsx`, `Onboard.tsx`. Add Ethereum to
+   `service/assistant/memory.ts` and the changelog.
+
+What people see:
+
+- The review shows the most the fee can be. The phone refuses to sign anything that could cost more, or over 0.01 ETH.
+- What a send doesn't use stays with the EntryPoint contract under their address, and pays for their next one. It is at most about one
+  send's fee, and is not in the balance shown.
+- With too little ETH, the review offers **Top up ETH**: USDC from their Klyro balance becomes ETH at their own address, over NEAR Intents.
+  On 2027-01-01, 2 USDC became ETH worth about 1.94, in about 34 seconds.
+- Someone using the recovery code has no Klyro balance to top up from: they send a little ETH to the address first.
+
+Limits:
+
+- No claim links, Circle transfers or swaps there. Don't move a network here while it has open claim links: they could not be opened.
+- If the bundler gives no answer the send is **pending**, not failed. It is looked up by its operation (`chain_events.op_hash`), and a new
+  one is refused for 30 minutes. After that a new one carries the same number, so only one of the two can go through.
+- A send that fails on the network still costs its fee. Sends are tried first to keep that rare.
+- If the bundler is down, sends there stop. Change `EVM_BUNDLER_URL` to another one.
+
+`npx tsx scripts/evm-user-gas-check.ts sepolia` (or `ethereum`) runs whole sends in simulation and asks the real bundler about them. It
+spends nothing. The `evm-sends` workflow runs it on GitHub.
+
 ## Ethereum's Glamsterdam upgrade
 
 It makes new accounts and storage cost several times more gas (EIP-8037). Live on Sepolia since 2026-10-06; planned for mainnet on

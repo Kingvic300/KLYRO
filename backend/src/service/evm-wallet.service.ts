@@ -11,7 +11,8 @@ import { InjectCtx } from '../configuration/ctx'
 import { parseBody } from '../decorators/params.decorator'
 import { b64Field } from '../dtos/common.dto'
 import { ApiError, bad, notFound, unavailable } from '../exception/errors'
-import { creationExtra, dearGas, feeCollector, addressOwner, addressSignature, balancesOn, buildOperation, expectedGas, handleOpsGas, isAddressOwner, opIn, opOut, evmNet, evmNets, ownerOf, ownersOn, ownerSync, paymasterDeposit, publicClient, sponsor, submitOperation, transferCall, walletAddressOf, walletSignature, type EvmNet, type Op06, type Sponsor, type Asset, symbolOn, decimalsOf, holds, heldOf } from '../gateway/evm-wallet'
+import { askGas, creationExtra, dearGas, gasCredit, mostGasCost, operationResult, feeCollector, addressOwner, addressSignature, balancesOn, buildOperation, expectedGas, handleOpsGas, isAddressOwner, opIn, opOut, evmNet, evmNets, ownerOf, ownersOn, ownerSync, paymasterDeposit, publicClient, sponsor, submitOperation, transferCall, walletAddressOf, walletSignature, type EvmNet, type Op06, type Sponsor, type Asset, symbolOn, decimalsOf, holds, heldOf } from '../gateway/evm-wallet'
+import { BundlerError } from '../gateway/bundler'
 import { quoteUsdc } from '../gateway/evm-dex'
 import { decodeB64, randomToken } from '../utils/encoding'
 import { normalizeSignature, verifyAssertion } from './auth/webauthn'
@@ -116,7 +117,7 @@ export class EvmWalletService {
 
   config() {
     const sp = this.ctx.cfg.EVM_WALLETS_ENABLED ? sponsor(this.ctx) : null
-    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, ...(n.usdt ? { usdt: n.usdt } : {}), explorer: n.explorer, toStellar: !burnOff(this.ctx, n.id, n.chain.id), toNative: kyberOn(this.ctx, n.chain.id) })) } : { enabled: false }
+    return sp ? { enabled: true, paymaster: sp.paymaster, networks: evmNets(this.ctx).map((n) => ({ id: n.id, name: n.name, chainId: n.chain.id, native: n.native.symbol, usdc: n.usdc, ...(n.usdt ? { usdt: n.usdt } : {}), explorer: n.explorer, ...(n.userGas ? { userGas: true } : {}), toStellar: !n.userGas && !burnOff(this.ctx, n.id, n.chain.id), toNative: !n.userGas && kyberOn(this.ctx, n.chain.id) })) } : { enabled: false }
   }
 
   /** Address, and per network: balances, whether it is deployed, and whether its owners match the wallet's passkeys. */
@@ -127,7 +128,7 @@ export class EvmWalletService {
     const networks = await Promise.all(
       evmNets(this.ctx).map(async (n) => {
         try {
-          const [bal, owners, dep] = await Promise.all([balancesOn(n, k.address), ownersOn(n, k.address), n.noPaymaster ? publicClient(n).getBalance({ address: sp.signer.address }) : paymasterDeposit(n, sp.paymaster)])
+          const [bal, owners, dep] = await Promise.all([balancesOn(n, k.address), ownersOn(n, k.address), n.userGas ? 0n : n.noPaymaster ? publicClient(n).getBalance({ address: sp.signer.address }) : paymasterDeposit(n, sp.paymaster)])
           const live = owners?.filter((o) => o !== '0x' && !isAddressOwner(o)).map((o) => o.toLowerCase()) ?? null
           return {
             id: n.id,
@@ -150,6 +151,61 @@ export class EvmWalletService {
     return { address: getAddress(k.address), networks }
   }
 
+  /**
+   * An operation the person pays the gas for, with their own coin on that network (EVM_USER_GAS_NETWORKS). Klyro takes no fee. `fee` is the
+   * most it can cost, which the phone holds it to. `leaving`: how much of that same coin the payment itself takes.
+   */
+  private async selfPaid(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, deployed: boolean, calls: { to: Address; value: bigint; data: Hex }[], held: bigint, leaving = 0n) {
+    const coin = n.native.symbol
+    const [first, credit, usd, waiting] = await Promise.all([buildOperation(n, sp, w.address, w.first, deployed, calls), gasCredit(n, w.address), usdPrice(this.ctx, n.native.gecko), this.waiting(n, w.wallet)])
+    if (usd === null) throw unavailable(`Prices are unavailable, so the ${n.name} fee can't be worked out. Try again in a minute.`, 'no_price')
+    const shortBy = (op: Op06) => leaving + (mostGasCost(op) > credit ? mostGasCost(op) - credit : 0n) - held
+    let { op, hash } = first
+    // The bundler is only asked once the wallet could pay: until then it can't try the operation.
+    if (shortBy(op) <= 0n && !waiting) {
+      const asked = await askGas(n, op).catch((e: unknown) => {
+        this.ctx.log.warn({ network: n.id, err: (e as Error).message }, 'evm bundler gave no gas estimate')
+        // Its own trouble (AA2x is about gas money, 4xx about us) is not the payment's.
+        if (e instanceof BundlerError && e.refused && /revert/i.test(e.message) && !/AA\d\d/.test(e.message)) throw bad(`${n.name} would refuse this payment, so nothing was prepared. Check the address and the amount.`, 'would_fail')
+        throw unavailable(`${n.name} can't take a send right now. Nothing was sent. Try again in a minute.`, 'bundler')
+      })
+      ;({ op, hash } = asked)
+    }
+    const most = mostGasCost(op)
+    const short = shortBy(op)
+    const text = (v: bigint) => trim(formatUnits(v, 18))
+    const usdOf = (v: bigint) => Number(((Number(v) / 1e18) * usd).toFixed(4))
+    const risks: { level: 'info' | 'warn' | 'block'; code: string; title: string; explain: string }[] = []
+    if (waiting) risks.push({ level: 'block', code: 'pending', title: 'Your last send is still going through', explain: `${n.name} has not confirmed it yet. Wait for it before sending again, so nothing is paid twice.` })
+    else if (short > 0n)
+      risks.push({
+        level: 'block',
+        code: 'gas',
+        title: `Not enough ${coin} for the network fee`,
+        explain: leaving > 0n && held > most - credit ? `Send at most ${text(held - (most > credit ? most - credit : 0n))} ${coin}: the rest pays ${n.name}'s fee.` : `${n.name} charges its fee in ${coin}, up to ${text(most)} ${coin} (about $${usdOf(most).toFixed(2)}). You are about ${text(short)} ${coin} short. Top it up, then send.`,
+      })
+    return {
+      op,
+      hash,
+      blocked: risks.length > 0,
+      risks,
+      fee: { amount: text(most), asset: coin, usd: usdOf(most) },
+      /** `credit`: paid before and not used, kept for this wallet by the network's EntryPoint contract. `short`: what has to be added first. */
+      gas: { max: text(most), credit: text(credit), ...(short > 0n ? { short: text(short), shortUsd: usdOf(short) } : {}) },
+      says: `Network fee: up to ${text(most)} ${coin} (about $${usdOf(most).toFixed(2)}), paid from your ${coin} on ${n.name}. What it doesn't use is kept for your next fee there.`,
+    }
+  }
+
+  /** Whether this wallet's last self-paid send there is still unknown. After half an hour it no longer stops a new one: both carry the same number, so only one can go through. */
+  private async waiting(n: EvmNet, wallet: string) {
+    const key = `evm:pending:${wallet}:${n.id}`
+    const hash = (await this.ctx.redis.get(key)) as Hex | null
+    if (!hash) return false
+    if (!(await operationResult(n, hash))) return true
+    await this.ctx.redis.del(key)
+    return false
+  }
+
   /** What an operation costs the person: the expected network cost, marked up, never under the minimum, in the coin sent. */
   private async feeFor(n: EvmNet, deploying: boolean, calls: number, extraGas = 0n, owners = 0, link = false) {
     const cfg = this.ctx.cfg
@@ -162,6 +218,7 @@ export class EvmWalletService {
   }
 
   private async assertDeposit(n: EvmNet, sp: Sponsor, op: Op06) {
+    if (n.userGas) return // checked against the person's own balance in selfPaid
     const relayerBalance = publicClient(n).getBalance({ address: sp.signer.address })
     // No deposit to check, and the operation carries no price: the relayer alone pays, at the network's own.
     const [dep, relayerHas, price] = await Promise.all(n.noPaymaster ? [null, relayerBalance, publicClientFees(n)] : [paymasterDeposit(n, sp.paymaster), relayerBalance, op.maxFeePerGas])
@@ -180,6 +237,14 @@ export class EvmWalletService {
    */
   private async prepareOwners(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, owners: Hex[] | null, sync: ReturnType<typeof ownerSync>, ownerIndex: number, kind: 'set' | 'off' | 'restored' | 'devices', who: { publicKey?: string; code?: string }) {
     if (!sync.length) return { done: true as const, id: null, challenge: null, blocked: false }
+    const title = { set: `Protect ${n.name}`, off: `Remove the code from ${n.name}`, restored: `Restore ${n.name}`, devices: `Update your devices on ${n.name}` }[kind]
+    const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.`, devices: `The devices on your Klyro account, and only those, will be able to use your ${n.name} wallet.` }[kind]
+    if (n.userGas) {
+      const own = await this.selfPaid(n, sp, w, owners !== null, sync, (await balancesOn(n, w.address)).native)
+      const preview = { title, summary: `${what} ${own.says}`, network: n.id, risks: own.risks, effects: [{ asset: own.fee.asset, delta: `-${own.fee.amount}` }], fee: own.fee, gas: own.gas, feePaidBy: 'you' }
+      if (own.blocked) return { id: null, challenge: null, preview, blocked: true }
+      return this.keep({ op: opOut(own.op), hash: own.hash, ownerIndex, network: n.id, wallet: w.wallet, code: who.code, request: { publicKey: who.publicKey, to: w.address, asset: 'native', amount: '0', owners: kind } }, n, preview)
+    }
     const [bal, quote] = await Promise.all([balancesOn(n, w.address), this.feeFor(n, owners === null, sync.length + 1, 0n, sync.length)])
     // USDT only when nothing else can pay: an app from before it cannot check a fee in USDT.
     const asset = (['USDC', 'native', ...(n.usdt ? (['USDT'] as const) : [])] as Asset[]).find((a) => heldOf(bal, a) >= quote(a).fee) ?? 'native'
@@ -188,9 +253,8 @@ export class EvmWalletService {
     const amount = trim(formatUnits(fee, decimalsOf(asset)))
     const collector = feeCollector(this.ctx, n, sp)
     const short = heldOf(bal, asset) < fee
-    const what = { set: `Your recovery code will be able to open your ${n.name} wallet. Anyone who has the code can move the money in it.`, off: `Your recovery code will no longer open your ${n.name} wallet.`, restored: `Your current Klyro devices will control your ${n.name} wallet again, and the old ones will not.`, devices: `The devices on your Klyro account, and only those, will be able to use your ${n.name} wallet.` }[kind]
     const preview = {
-      title: { set: `Protect ${n.name}`, off: `Remove the code from ${n.name}`, restored: `Restore ${n.name}`, devices: `Update your devices on ${n.name}` }[kind],
+      title,
       summary: `${what} Fee: ${amount} ${symbol} (about $${feeUsd.toFixed(feeUsd < 0.1 ? 3 : 2)}), paid from this wallet.`,
       network: n.id,
       risks: short ? [{ level: 'block' as const, code: 'balance', title: `Not enough on ${n.name} for the fee`, explain: `The fee is about $${feeUsd.toFixed(2)}, paid in USDC, ${n.usdt ? 'USDT ' : ''}or ${n.native.symbol} from your ${n.name} wallet.` }] : [],
@@ -281,10 +345,11 @@ export class EvmWalletService {
 
     const to = getAddress(i.to)
     if (to.toLowerCase() === k.address.toLowerCase()) throw bad('Enter a different address: that is the wallet you are moving money out of.')
-    const [bal, quote] = await Promise.all([balancesOn(n, k.address), this.feeFor(n, false, 2)])
-    const { fee, feeUsd } = quote(i.asset)
     const symbol = symbolOn(n, i.asset)
     const decimals = decimalsOf(i.asset)
+    if (n.userGas) return this.codeMoveSelfPaid(n, sp, w, v.evm_owner, ownerIndex, to, i.asset)
+    const [bal, quote] = await Promise.all([balancesOn(n, k.address), this.feeFor(n, false, 2)])
+    const { fee, feeUsd } = quote(i.asset)
     const units = heldOf(bal, i.asset) - fee
     if (units <= 0n) throw bad(`The ${symbol} on ${n.name} is less than the fee to move it.`, 'balance')
     const amount = trim(formatUnits(units, decimals))
@@ -302,6 +367,27 @@ export class EvmWalletService {
       feePaidBy: 'you',
     }
     return this.keep({ op: opOut(op), hash, ownerIndex, network: n.id, wallet: v.wallet, code: v.evm_owner, request: { to, asset: i.asset, amount } }, n, preview)
+  }
+
+  /** Everything of one coin moved out with the recovery code, where the wallet pays its own gas. Of that coin itself, the most the gas can cost stays. */
+  private async codeMoveSelfPaid(n: EvmNet, sp: Sponsor, w: { wallet: string; address: Address; first: Hex }, code: string, ownerIndex: number, to: Address, asset: Asset) {
+    const symbol = symbolOn(n, asset)
+    const bal = await balancesOn(n, w.address)
+    let units = heldOf(bal, asset)
+    if (units <= 0n) throw bad(`There is no ${symbol} on ${n.name} to move.`, 'balance')
+    const native = asset === 'native'
+    if (native) {
+      // Priced for a token amount first, then a tenth is kept over that, since the price can move before the second look.
+      const [{ op }, credit] = await Promise.all([buildOperation(n, sp, w.address, w.first, true, [transferCall(n, asset, to, 1n)]), gasCredit(n, w.address)])
+      const most = (mostGasCost(op) * 11n) / 10n
+      units -= most > credit ? most - credit : 0n
+      if (units <= 0n) throw bad(`The ${symbol} on ${n.name} is less than the fee to move it.`, 'balance')
+    }
+    const own = await this.selfPaid(n, sp, w, true, [transferCall(n, asset, to, units)], bal.native, native ? units : 0n)
+    const amount = trim(formatUnits(units, decimalsOf(asset)))
+    const preview = { title: `Move ${amount} ${symbol}`, summary: `${native ? `The ${symbol} in this wallet on ${n.name}, less what the fee can take,` : `All the ${symbol} in this wallet on ${n.name}`} goes to ${to}. ${own.says}`, network: n.id, risks: own.risks, effects: [{ asset: symbol, delta: `-${amount}` }, { asset: own.fee.asset, delta: `-${own.fee.amount}` }], fee: own.fee, gas: own.gas, feePaidBy: 'you' }
+    if (own.blocked) return { id: null, challenge: null, preview, blocked: true }
+    return this.keep({ op: opOut(own.op), hash: own.hash, ownerIndex, network: n.id, wallet: w.wallet, code, request: { to, asset, amount } }, n, preview)
   }
 
   async submitByCode(req: Request) {
@@ -390,6 +476,7 @@ export class EvmWalletService {
     } else if (!i.to) throw bad('Enter who to send to.')
     // A swap and a burn to Stellar both stay with the person: nobody else is named.
     const mineOnly = !!i.burn || !!i.toNative
+    if (n.userGas && mineOnly) throw unavailable(`That is not available on ${n.name}.`, 'unsupported')
     const to = getAddress(mineOnly ? k.address : i.to!)
 
     const [owners, bal] = await Promise.all([ownersOn(n, k.address), balancesOn(n, k.address)])
@@ -415,6 +502,24 @@ export class EvmWalletService {
 
     // Devices added or removed on Stellar since the last operation: brought in line in this one.
     const sync = ownerSync(k.address, owners ?? [first], k.passkeys.map(ownerOf), me)
+    if (n.userGas) {
+      const own = await this.selfPaid(n, sp, { wallet: i.wallet, address: k.address, first }, owners !== null, [...sync, transferCall(n, i.asset, to, units)], bal.native, i.asset === 'native' && have >= units ? units : 0n)
+      // Short of the coin itself is the first thing to say.
+      risks.push(...own.risks.filter((r) => r.code !== 'gas' || have >= units))
+      const extra = `${sync.length ? ` Your devices are brought up to date on ${n.name} too.` : ''}${owners ? '' : ` This first send also sets up your ${n.name} wallet.`}`
+      const preview = {
+        title: `Send ${i.amount} ${symbol}`,
+        summary: `You're sending ${i.amount} ${symbol} to ${to.slice(0, 6)}…${to.slice(-4)} on ${n.name}. ${own.says}${extra}`,
+        network: n.id,
+        risks,
+        effects: [{ asset: symbol, delta: `-${i.amount}` }, { asset: own.fee.asset, delta: `-${own.fee.amount}` }],
+        fee: own.fee,
+        gas: own.gas,
+        feePaidBy: 'you',
+      }
+      if (risks.some((x) => x.level === 'block')) return { id: null, challenge: null, preview, blocked: true }
+      return this.keep({ op: opOut(own.op), hash: own.hash, ownerIndex, network: n.id, wallet: i.wallet, request: { publicKey: i.publicKey, to, asset: i.asset, amount: i.amount } }, n, preview)
+    }
     // Klyro fronts the network fee and is paid back inside the same operation, in the asset sent:
     // the expected network cost, marked up, never under the minimum. The first send also pays for the wallet's creation.
     if (i.burn && i.asset === 'USDC') this.burnSize(Number(i.amount))
@@ -511,9 +616,11 @@ export class EvmWalletService {
       await chainEvent(ctx, { ...sent, status: 'failed', error: (e as Error).message })
       throw new ApiError(422, 'refused', `${n.name} refused the transaction. Nothing was sent.`)
     }
-    await countOp(ctx, n.id)
-    await chainEvent(ctx, { ...sent, txHash: res.hash, status: res.pending ? 'pending' : res.success ? 'confirmed' : 'failed' })
-    if (!res.success && !res.pending) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent. ${res.explorer}`)
+    if (!n.userGas) await countOp(ctx, n.id)
+    // Kept until its end is known, so a second send can't be made on top of it.
+    else if (res.pending && res.opHash) await ctx.redis.set(`evm:pending:${prep.wallet}:${n.id}`, res.opHash, 'EX', 1800)
+    await chainEvent(ctx, { ...sent, txHash: res.hash, opHash: res.pending ? res.opHash : null, status: res.pending ? 'pending' : res.success ? 'confirmed' : 'failed' })
+    if (!res.success && !res.pending) throw new ApiError(422, 'refused', `The transaction ran on ${n.name} but did not go through. Nothing was sent${n.userGas ? ', though the network kept its fee' : ''}. ${res.explorer}`)
     const { link, unlink } = prep.request
     // The network is asked again whenever the link is looked at, so a miss here only delays the label.
     if (link || unlink) await (unlink ? linkClosed(ctx, unlink, { to: prep.request.to, tx: res.hash, pending: res.pending }) : res.pending ? Promise.resolve() : linkMade(ctx, link!)).catch((e: Error) => ctx.log.warn({ link: link ?? unlink, err: e.message }, 'evm link not updated'))
@@ -533,7 +640,7 @@ export class EvmWalletService {
     }
     const did = prep.request.owners
     if (did || prep.code)
-      await event(ctx, { address: prep.wallet, kind: 'recovery', txHash: res.hash, status: res.pending ? 'pending' : 'confirmed', title: did === 'set' ? `Recovery code set on ${n.name}` : did === 'off' ? `Recovery code removed from ${n.name}` : did === 'devices' ? `Devices updated on ${n.name}` : did ? `Recovery code used to restore ${n.name}` : `Recovery code used to move money out on ${n.name}` }).catch(() => {})
+      await event(ctx, { address: prep.wallet, kind: 'recovery', txHash: res.hash || null, status: res.pending ? 'pending' : 'confirmed', title: did === 'set' ? `Recovery code set on ${n.name}` : did === 'off' ? `Recovery code removed from ${n.name}` : did === 'devices' ? `Devices updated on ${n.name}` : did ? `Recovery code used to restore ${n.name}` : `Recovery code used to move money out on ${n.name}` }).catch(() => {})
     return { hash: res.hash, explorer: res.explorer, network: n.id, ...(res.pending ? { pending: true } : {}) }
   }
 
@@ -564,6 +671,7 @@ export class EvmWalletService {
     await assertChainEnabled(ctx, 'evm', n.id)
     await assertNotLocked(ctx, wallet)
     const native = i.asset === 'native'
+    if (n.userGas) throw unavailable(`Links can't be made on ${n.name}: whoever opens one would need ${n.native.symbol} for the fee.`, 'unsupported')
     const symbol = native ? n.native.symbol : 'USDC'
     const decimals = native ? 18 : 6
     if ((i.amount.split('.')[1] ?? '').length > decimals) throw bad(`${symbol} has at most ${decimals} decimals.`)
@@ -611,6 +719,7 @@ export class EvmWalletService {
     const n = evmNet(ctx, row.network)
     if (!n) throw bad('That network is not available.', 'network_mismatch')
     await assertChainEnabled(ctx, 'evm', n.id)
+    if (n.userGas) throw unavailable(`Links on ${n.name} can't be changed right now. The money is still in the link.`, 'unsupported')
     const { link, held } = await settleLink(ctx, n, row)
     if (link.status === 'claimed') throw new ApiError(409, 'claimed', 'Someone already claimed this link, so there is nothing to take back.')
     if (!held) throw new ApiError(409, 'cancelled', 'This link is already closed.')
