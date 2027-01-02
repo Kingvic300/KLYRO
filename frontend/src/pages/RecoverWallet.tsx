@@ -68,7 +68,7 @@ export default function RecoverWallet() {
       </div>
       <div>
         <h1 className="font-display text-3xl font-semibold">I lost my phone</h1>
-        <p className="mt-2 text-sm text-dim">Get back what you protected, on this one. Your addresses stay the same.</p>
+        <p className="mt-2 text-sm text-dim">Get back what you protected, on this one. On Bitcoin, Solana and Gno.land, you move the money to a new address.</p>
         <ol className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
           {STEPS.map(([title, note], i) => (
             <li key={title} aria-current={i === (s ? 1 : 0) ? 'step' : undefined} className={cx('rounded-xl border px-4 py-3', i === (s ? 1 : 0) ? 'border-acid bg-acid/10' : 'border-line')}>
