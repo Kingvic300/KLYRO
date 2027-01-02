@@ -17,6 +17,7 @@ import { ApiError, bad, unavailable } from '../../exception/errors'
 import { randomToken } from '../../utils/encoding'
 import { assertRunning, checkSide } from '../connect/swaps'
 import { fromUnits, toUnits } from './actions'
+import { accountKey, screenPayout } from '../aml/screen'
 import { bridgeOff, cleanAddress } from './bridge'
 import { cashoutSources, priceIn, quoteIn, refreshIn, type CashoutCheck, type Source } from './bridge-in'
 import { ACCT, banks, cashoutFee, dec, fundConverted, linq, tellOrder, verifyBank } from './cashout'
@@ -86,7 +87,7 @@ const limits =
     const [likely, worst] = [priceNaira(ctx, expected, rate, leastFee), priceNaira(ctx, least, rate, leastFee)]
     if (!likely || !worst || worst.ngn < LEAST_NGN) throw new ApiError(400, 'below_minimum', `Too small: a payout is at least ₦${LEAST_NGN} after fees.`)
     // Room for the price to improve on the way.
-    if (likely.ngn * 103n > BigInt(ctx.cfg.LINQ_MAX_NGN) * 100n) throw new ApiError(400, 'payout_limit', `Too much for one payout: the most is ₦${ctx.cfg.LINQ_MAX_NGN.toLocaleString('en-US')}. Split it.`)
+    if (likely.ngn * 103n > BigInt(ctx.cfg.LINQ_MAX_NGN) * 100n) throw new ApiError(400, 'payout_limit', `Too much for one payout: the most is ₦${ctx.cfg.LINQ_MAX_NGN.toLocaleString('en-US')}.`)
   }
 
 function assertOn(ctx: Ctx) {
@@ -128,7 +129,7 @@ export async function quoteUsdc(ctx: Ctx, amount: string) {
   const usdc = toUnits(amount)
   const p = priceNaira(ctx, usdc, rate, 0)
   if (!p || p.ngn < LEAST_NGN) throw new ApiError(400, 'below_minimum', `Too small: a payout is at least ₦${LEAST_NGN} after fees.`)
-  if (p.ngn > BigInt(ctx.cfg.LINQ_MAX_NGN)) throw new ApiError(400, 'payout_limit', `Too much for one payout: the most is ₦${ctx.cfg.LINQ_MAX_NGN.toLocaleString('en-US')}. Split it.`)
+  if (p.ngn > BigInt(ctx.cfg.LINQ_MAX_NGN)) throw new ApiError(400, 'payout_limit', `Too much for one payout: the most is ₦${ctx.cfg.LINQ_MAX_NGN.toLocaleString('en-US')}.`)
   return { from: { chain: 'stellar', asset: 'USDC', amount }, expectedNgn: p.ngn.toString(), minNgn: p.ngn.toString(), rate: dec(rate, 2), amountUsdc: fromUnits(p.usdc), klyroFeeUsdc: fromUnits(p.fee), swapFeeUsdc: '0', timeEstimateSecs: null }
 }
 
@@ -152,6 +153,7 @@ export async function openAny(
   await checkSide(ctx, { chain: src.chain, asset: src.symbol }, refundTo, 'refundTo')
   // The name on the account comes from the bank, never from the caller.
   const [accountName, rate] = await Promise.all([verifyBank(ctx, p.bankCode, p.accountNumber), rateNow(ctx)])
+  await screenPayout(ctx, { address: p.owner, appId: p.app?.id, customerRef: p.app?.customerRef, bankCode: p.bankCode, accountNumber: p.accountNumber, accountName })
   let expected = 0n
   const check = limits(ctx, rate, p.leastFee)
   const opened = await quoteIn(ctx, p.owner, { sourceAsset: src.assetId, amount: p.from.amount, refundTo }, false, (likely, least) => {
@@ -164,10 +166,10 @@ export async function openAny(
   // Kept out of the database, and saved before the address is shown: without it the USDC could only go back.
   await ctx.redis.set(ACCT(id), p.accountNumber, 'EX', Math.max(0, Math.ceil((deadline.getTime() - Date.now()) / 1000)) + KEEP_SECS)
   const { rows } = await ctx.db.query(
-    `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, fee_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, app_customer_ref, metadata, idempotency_key, bridge_in_id, from_chain, from_asset, from_amount, from_refund_to)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+    `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, fee_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, app_customer_ref, metadata, idempotency_key, bridge_in_id, from_chain, from_asset, from_amount, from_refund_to, account_key)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
      on conflict (app_id, idempotency_key) where app_id is not null and idempotency_key is not null do nothing returning *`,
-    [id, p.owner, n.name, likely.ngn.toString(), fromUnits(likely.usdc), fromUnits(likely.fee), dec(rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, deadline, p.app?.id ?? null, p.app?.customerRef ?? null, p.app?.metadata === undefined ? null : JSON.stringify(p.app.metadata), p.app?.idempotencyKey ?? null, opened.order.id, src.chain, src.symbol, opened.order.amount, refundTo],
+    [id, p.owner, n.name, likely.ngn.toString(), fromUnits(likely.usdc), fromUnits(likely.fee), dec(rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, deadline, p.app?.id ?? null, p.app?.customerRef ?? null, p.app?.metadata === undefined ? null : JSON.stringify(p.app.metadata), p.app?.idempotencyKey ?? null, opened.order.id, src.chain, src.symbol, opened.order.amount, refundTo, accountKey(ctx, p.bankCode, p.accountNumber)],
   )
   // The same key twice at once: the first stands, and this address is never shown.
   const order = rows[0] ?? (await ctx.db.query('select * from cashout_orders where app_id = $1 and idempotency_key = $2', [p.app!.id, p.app!.idempotencyKey])).rows[0]

@@ -29,6 +29,7 @@ import { fromUnits, toUnits } from './actions'
 import { stellarNet, tokens, type StellarDeployment } from './net'
 import { event } from './events'
 import { tellApp } from '../connect/notify'
+import { accountKey, screenPayout } from '../aml/screen'
 
 type Status = 'awaiting_deposit' | 'deposited' | 'processing' | 'success' | 'refund_due' | 'refunding' | 'refunded' | 'failed' | 'expired'
 const FINAL = new Set<Status>(['success', 'refunded', 'failed', 'expired'])
@@ -517,6 +518,7 @@ export async function quotePayout(ctx: Ctx, p: { bankCode: string; accountNumber
   const bank = (await banks(ctx)).find((b) => b.code === p.bankCode)
   if (!bank) throw bad('Klyro cannot pay out to that bank.')
   const [accountName, r] = await Promise.all([verifyBank(ctx, p.bankCode, p.accountNumber), linq<{ rate?: number }>(ctx, '/b2b/rate', { auth: false })])
+  await screenPayout(ctx, { address: p.owner, bankCode: p.bankCode, accountNumber: p.accountNumber, accountName })
   const rate = r.rate
   if (typeof rate !== 'number' || rate < 100 || rate > 100_000) throw unavailable('The naira rate is not available right now.', 'cashout_unavailable')
   // USDC that buys the naira at this rate, rounded up to whole cents: Linq prices orders in cents
@@ -525,9 +527,9 @@ export async function quotePayout(ctx: Ctx, p: { bankCode: string; accountNumber
   if (units <= 0n) throw bad('That amount is too small.')
   const id = `cso_${randomToken(8)}`
   const { rows } = await ctx.db.query(
-    `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'', now() + make_interval(mins => $11)) returning *`,
-    [id, p.owner, n.name, dec(amountNgn, 2), fromUnits(units), dec(rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, QUOTE_MINUTES],
+    `insert into cashout_orders (id, address, network, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, account_key)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'', now() + make_interval(mins => $11), $12) returning *`,
+    [id, p.owner, n.name, dec(amountNgn, 2), fromUnits(units), dec(rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, QUOTE_MINUTES, accountKey(ctx, p.bankCode, p.accountNumber)],
   )
   await ctx.redis.set(ACCT(id), p.accountNumber, 'EX', QUOTE_MINUTES * 60 + 3600)
   return rows[0]
@@ -581,6 +583,7 @@ export async function openPayout(ctx: Ctx, p: { bankCode: string; accountNumber:
   if (!bank) throw bad('Klyro cannot pay out to that bank.')
   // The name on the account comes from the bank, never from the caller.
   const accountName = await verifyBank(ctx, p.bankCode, p.accountNumber)
+  await screenPayout(ctx, { address: p.owner, appId: p.appId, customerRef: p.appCustomerRef, bankCode: p.bankCode, accountNumber: p.accountNumber, accountName })
   const id = `cso_${randomToken(8)}`
   const o = await linq<{ id?: string; walletAddress?: string; coinType?: string; chain?: string; amountStableCoin?: number; amountNGN?: number; rate?: number }>(ctx, '/b2b/offramp', {
     method: 'POST',
@@ -606,9 +609,9 @@ export async function openPayout(ctx: Ctx, p: { bankCode: string; accountNumber:
   const usdc = dec(o.amountStableCoin, 7)
   if (toUnits(usdc) <= 0n) throw unavailable('The naira payment provider gave an unusable amount.', 'cashout_unavailable')
   const { rows } = await ctx.db.query(
-    `insert into cashout_orders (id, address, network, linq_order_id, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, app_customer_ref, metadata, idempotency_key)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + interval '10 minutes', $13, $14, $15, $16) returning *`,
-    [id, p.owner, n.name, o.id, dec(o.amountNGN ?? amountNgn, 2), usdc, dec(o.rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, o.walletAddress, p.appId ?? null, p.appCustomerRef ?? null, p.metadata === undefined ? null : JSON.stringify(p.metadata), p.idempotencyKey ?? null],
+    `insert into cashout_orders (id, address, network, linq_order_id, amount_ngn, amount_usdc, rate, bank_code, bank_name, account_last4, account_name, pay_to, deadline, app_id, app_customer_ref, metadata, idempotency_key, account_key)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + interval '10 minutes', $13, $14, $15, $16, $17) returning *`,
+    [id, p.owner, n.name, o.id, dec(o.amountNGN ?? amountNgn, 2), usdc, dec(o.rate, 2), p.bankCode, bank.name, p.accountNumber.slice(-4), accountName, o.walletAddress, p.appId ?? null, p.appCustomerRef ?? null, p.metadata === undefined ? null : JSON.stringify(p.metadata), p.idempotencyKey ?? null, accountKey(ctx, p.bankCode, p.accountNumber)],
   )
   return rows[0]
 }

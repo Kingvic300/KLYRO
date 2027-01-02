@@ -12,6 +12,7 @@ import { event } from './stellar/events'
 import { hash } from './stellar/kyc'
 import { banks, verifyBank } from './stellar/cashout'
 import { namesMatch } from './stellar/names'
+import { screenPerson } from './aml/screen'
 
 /** True when someone born on `ymd` (YYYY-MM-DD) is 18 or older today. */
 const isAdult = (ymd: string) => {
@@ -93,6 +94,7 @@ export class OnrampService {
          name_match = $10, flagged_at = case when $10 then null else coalesce(linq_customers.flagged_at, now()) end, updated_at = now()`,
       [address, ref, i.firstName, i.lastName, i.email, i.phone, bank.name, i.accountNumber.slice(-4), bankAccountName, match],
     )
+    await screenPerson(ctx, { address, ninHash, names: [`${i.firstName} ${i.lastName}`, bankAccountName], birthYear: Number(i.birthDate.slice(0, 4)) })
     // Verified before in a Connect app: the wallet takes over the same Linq customer.
     const linqRef = await verifyPerson(ctx, ref, i, i.nin)
     if (linqRef !== ref && (await ctx.db.query('select 1 from linq_customers where customer_ref = $1 and address <> $2', [linqRef, address])).rowCount) throw new ApiError(409, 'kyc_in_use', 'That NIN already verifies another Klyro account.')

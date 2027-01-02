@@ -71,6 +71,8 @@ import { ContactsService } from './service/contacts.service'
 import { DisputesService } from './service/disputes.service'
 import { StaffUsersService } from './service/staff-users.service'
 import { CasesService } from './service/cases.service'
+import { AmlService } from './service/aml.service'
+import { AmlController } from './controller/aml.controller'
 import { DepositsService } from './service/deposits.service'
 import { DevAppsService } from './service/dev-apps.service'
 import { DeveloperService } from './service/developer.service'
@@ -178,6 +180,7 @@ export class AppModule {
         MarketDataController,
         AdminLoginController,
         AdminController,
+        AmlController,
         AdminConsoleController,
         AccessController,
         ConnectController,
@@ -233,6 +236,7 @@ export class AppModule {
         DisputesService,
         StaffUsersService,
         CasesService,
+        AmlService,
         SupportService,
         RecoveryService,
         EmailService,

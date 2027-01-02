@@ -1,9 +1,10 @@
 /** The privacy policy's words, shown at /privacy. Every line describes what the code does: change it in the same commit as the code. */
+import { COMPANY, companyRows } from './company'
 import type { LegalDoc } from './legal'
 
 export const PRIVACY: LegalDoc = {
   title: 'Privacy policy',
-  updated: '2026-12-30',
+  updated: '2027-01-02',
   intro: 'What Klyro knows about you, where it came from, who else sees it, how long it stays and how to get rid of it. It covers the Klyro app, website, payment pages, developer console and API.',
   short: [
     ['Making an account takes no name', 'You can open an account, receive and send without giving a name, email or phone number.'],
@@ -13,7 +14,7 @@ export const PRIVACY: LegalDoc = {
   ],
   sections: [
     { id: 'who', title: 'Who this policy is about', body: [
-      '“Klyro”, “we” and “us” mean the team that runs klyro.usestakesync.xyz. We decide why and how the data described here is used, which makes us its data controller under the Nigeria Data Protection Act 2023.',
+      `“Klyro”, “we” and “us” mean ${COMPANY.name} (RC ${COMPANY.rc}), the Nigerian company that runs klyro.usestakesync.xyz. We decide why and how the data described here is used, which makes us its data controller under the Nigeria Data Protection Act 2023.`,
       '“You” may be someone with a Klyro account, someone paying a Klyro user from another wallet, someone opening a claim link, a developer, or a customer of an app that uses Klyro. Where the answer differs between them, the section says so.',
       'Some companies that help with a payment also decide for themselves how they use what they receive, usually because the law tells them to keep it. The naira provider is the main one. Their own policies apply to that part.',
     ] },
@@ -45,6 +46,7 @@ export const PRIVACY: LegalDoc = {
         ['Your NIN', 'Sent once to the naira provider. Klyro keeps the last four digits and a one-way code made from the number with a secret key. The code lets us notice when the same NIN is used on a second account, and recognise you if you pay naira in an app that uses Klyro, so you are not checked twice. The number cannot be read back from it.'],
         ['Your date of birth', 'Used at that moment to check you are 18 or older. Not stored by Klyro.'],
         ['Your bank account', 'The bank tells us the holder’s name. Klyro keeps the bank, that name and the last four digits.'],
+        ['Sanctions check', 'Your name, and the year you were born, are compared on our own server with the United Nations and Nigerian sanctions lists. Your details are not sent to either.'],
         ['Your name, email and phone', 'Kept with your account and shared with the naira provider.'],
       ] },
       'We compare the name you typed with the name your bank holds. A difference does not refuse you automatically; it marks the check for a person to review.',
@@ -54,7 +56,7 @@ export const PRIVACY: LegalDoc = {
       'To carry out a payment, show it in your history and put it right when it fails, we record the addresses on each side, the coin, amount, fee, time, network, transaction number and status. What else we keep depends on the kind of payment:',
       { rows: [
         ['Buying with naira', 'The naira amount, rate, the bank account you were told to pay into, and the provider’s order number.'],
-        ['Cashing out', 'The bank, account holder’s name and last four digits, the rate and the result. The full account number goes to the naira provider so it can pay.'],
+        ['Cashing out', 'The bank, account holder’s name and last four digits, a one-way code made from the account number, the rate and the result. The holder’s name is compared with the sanctions lists. The full account number goes to the naira provider so it can pay.'],
         ['Bills', 'The product, amount, and the phone, meter or smartcard number being paid for. For electricity, also the token you buy.'],
         ['Requests and invoices', 'Who is asking, the amount, message, any items and due date, and who paid.'],
         ['Claim links and giveaways', 'The amount, coin, expiry, and which account or address claimed. For giveaways, one share per account.'],
@@ -87,7 +89,7 @@ export const PRIVACY: LegalDoc = {
     { id: 'why', title: 'Why we may use your data', body: [
       { rows: [
         ['To do what you asked', 'Opening your account, moving money, finding who a Klyro ID belongs to, showing history, answering support. We could not provide the service without this.'],
-        ['Because the law requires it', 'Identity checks for naira, keeping payment records, answering a valid order from a court or regulator.'],
+        ['Because the law requires it', 'Identity and sanctions checks for naira, looking over naira orders for signs of money laundering, keeping identity and payment records, reporting to the Nigerian Financial Intelligence Unit, and answering a valid order from a court or regulator.'],
         ['For a legitimate interest', 'Keeping accounts safe, stopping fraud and repeated abuse, fixing faults, and knowing whether the service works. We use the least detail that does the job.'],
         ['With your consent', 'Notifications, a linked phone number, and letting another app see your account. You can take each of these back in the app.'],
       ] },
@@ -108,6 +110,7 @@ export const PRIVACY: LegalDoc = {
         ['CoinGecko and other price sources', 'Supply market prices. Our server asks for prices, not for anything about you.'],
         ['Our hosting provider', 'Runs the server and database that hold everything described as stored by Klyro.'],
       ] },
+      'Money laundering law can require us to report a payment to the Nigerian Financial Intelligence Unit or the Nigeria Sanctions Committee. That law forbids us to tell the person concerned.',
       'For Gno.land, Solana lookups and some explorer links, your browser talks to the outside service directly, so that service can see your IP address.',
       'We may also hand over data when a law or valid order compels it, or when it is needed to stop a crime in progress. If Klyro were ever taken over by another company, your data would stay covered by this policy until you were told of a new one.',
     ] },
@@ -128,6 +131,7 @@ export const PRIVACY: LegalDoc = {
     ] },
     { id: 'staff', title: 'What Klyro staff can see', body: [
       'Staff work in a separate, protected console. To fix a payment or answer you, they can see your addresses, Klyro ID, name, email, phone, orders, last-four digits, connected app and support messages. They cannot see your passkey, a full NIN, or the code that opens a recovery backup.',
+      'Only the owner and compliance staff can open the results of sanctions checks and money laundering checks, or the sealed record of a closed account. Each opening is logged.',
       'Staff can lock an account or pause a network in an emergency. They cannot sign a payment for you. Sign-ins and sensitive actions in the console are recorded in a log that is only ever added to.',
     ] },
     { id: 'recovery', title: 'Recovery backups', body: [
@@ -136,6 +140,7 @@ export const PRIVACY: LegalDoc = {
     ] },
     { id: 'automatic', title: 'Decisions made by software', body: [
       'Some checks run with no person involved. A payment may be stopped because the address imitates one you have paid, an exchange address is missing its memo, a limit you set is reached, or a network is paused. The screen gives the reason. These protect a single payment and do not label you.',
+      'If a name on a naira order closely matches one on a sanctions list, the order is refused until a person has looked. Software also looks for unusual patterns in naira orders, such as many just under a limit, and points them out to staff; it does not stop a payment by itself. Neither check touches money already in your account.',
       'An identity check may fail because the provider cannot match your details. If you think it is wrong, write to Support and ask for a person to look.',
     ] },
     { id: 'keep', title: 'How long we keep things', body: [
@@ -144,6 +149,7 @@ export const PRIVACY: LegalDoc = {
         ['Server logs', '14 days.'],
         ['Repeat-request protection', '24 hours.'],
         ['Account, profile and identity record', 'While your account is open, unless the next section says longer.'],
+        ['Naira identity record after you close your account', 'Five years, sealed and apart from everything the app uses, because the Money Laundering (Prevention and Prohibition) Act 2022 asks for it. Then erased.'],
         ['Finished naira, bill and bridge orders', 'After the account closes, for as long as financial record rules require.'],
         ['Security and ledger records', 'Kept permanently in a form that cannot be edited, so that money can always be accounted for.'],
         ['A released Klyro ID', 'Held back so nobody can pose as you.'],
@@ -153,7 +159,8 @@ export const PRIVACY: LegalDoc = {
     { id: 'delete', title: 'Deleting your account', body: [
       'Go to Settings, then Delete account. Move your money out first: the app will not delete an account that still holds money, has an order in progress, or owns a developer app.',
       { rows: [
-        ['Erased at once', 'Activity, devices, linked phone number, avatar, identity record including the scrambled NIN, naira customer details, automatic payments and their keys, Payday and Night guard settings, deposit memo, and access given to apps. If a business’s app also has you as a verified naira customer, the one-way code of your NIN stays for that app.'],
+        ['Erased at once', 'Activity, devices, linked phone number, avatar, automatic payments and their keys, Payday and Night guard settings, deposit memo, and access given to apps. If a business’s app also has you as a verified naira customer, the one-way code of your NIN stays for that app.'],
+        ['Taken out of the app, then kept five years', 'If you used naira: your name, email, phone, bank name, last-four digits and the one-way code of your NIN. They are sealed and used only if the law calls for them. Your NIN can verify another Klyro account straight away.'],
         ['Kept', 'Finished orders, the ledger, security records, claim links and requests you created, and support conversations.'],
         ['Removed separately', 'Your confirmed email, notifications and recovery backup have their own controls. Remove them in the app before deleting, or ask Support to. Payment notes are cleared by emptying them.'],
       ] },
@@ -199,6 +206,7 @@ export const PRIVACY: LegalDoc = {
       'The date at the top changes with every edit. When we start collecting something new, or share data with a new kind of company, we will say so in the app before it applies to you. Earlier versions can be read in Klyro’s public source code.',
     ] },
     { id: 'contact', title: 'Ask us', body: [
+      { rows: companyRows },
       'Open Support in the Klyro app and write “Privacy” at the start of your message. A person reads it and the reply appears in the same place. Say what you want done and, for a payment, include its transaction number.',
       'Nobody from Klyro will ask for your passkey, PIN, NIN, one-time code or recovery code. Someone who does is not us.',
     ] },

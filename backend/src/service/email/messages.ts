@@ -407,6 +407,19 @@ export const mails = {
     ),
 
   /** To staff: a new developer request to review. */
+  amlForStaff: (app: string, adminUrl: string, n: number): RenderedMail =>
+    renderMail(
+      {
+        subject: `${n} compliance alert${n > 1 ? 's' : ''} to look at`,
+        preheader: 'Open Klyro Admin to see what was noticed.',
+        tag: { text: 'Needs a look', tone: 'warn' },
+        title: `${n} new compliance alert${n > 1 ? 's' : ''}`,
+        body: ['Look at each one today. The law gives 24 hours to report a suspicious payment to the NFIU, and forbids telling the person about it. Details are in Klyro Admin only.'],
+        button: { label: 'Open Klyro Admin', url: adminUrl },
+        reason: 'You get this because you own Klyro or handle its compliance.',
+      },
+      app,
+    ),
   stuckForStaff: (app: string, adminUrl: string, items: { id: string; what: string; since: Date }[]): RenderedMail =>
     renderMail(
       {

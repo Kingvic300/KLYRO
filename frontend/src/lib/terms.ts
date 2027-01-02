@@ -1,9 +1,10 @@
 /** The terms' words, shown at /terms. They must match what the app does: change them in the same commit as the code. */
+import { COMPANY, companyRows } from './company'
 import type { LegalDoc } from './legal'
 
 export const TERMS: LegalDoc = {
   title: 'Terms and conditions',
-  updated: '2026-12-26',
+  updated: '2027-01-02',
   intro: 'The agreement between you and Klyro. It says what Klyro does, what stays in your hands, what happens when a payment goes wrong, and what each of us is responsible for.',
   short: [
     ['You control the money', 'Only your passkey can approve a payment. Klyro cannot spend for you, and cannot get you back in without a recovery method you set up.'],
@@ -13,7 +14,7 @@ export const TERMS: LegalDoc = {
   ],
   sections: [
     { id: 'agree', title: 'Agreeing to these terms', body: [
-      '“Klyro”, “we” and “us” mean the team that runs klyro.usestakesync.xyz and the services on it. By making an account, paying through a Klyro page, claiming a link or using the API, you accept these terms and confirm you have read the privacy policy.',
+      `“Klyro”, “we” and “us” mean ${COMPANY.name} (RC ${COMPANY.rc}), the Nigerian company that runs klyro.usestakesync.xyz and the services on it. By making an account, paying through a Klyro page, claiming a link or using the API, you accept these terms and confirm you have read the privacy policy.`,
       'If you use Klyro for a business, you confirm you are allowed to accept for it, and “you” includes that business. If you do not agree, do not use Klyro. You can move money out of an existing account and close it.',
     ] },
     { id: 'what', title: 'What Klyro is', body: [
@@ -28,6 +29,7 @@ export const TERMS: LegalDoc = {
         'Using digital money must be legal where you are.',
         'Naira services need a Nigerian phone number, a NIN, and a bank account in your own name.',
       ] },
+      'Names on naira orders are checked against the United Nations and Nigerian sanctions lists. We refuse an order when a name closely matches, until a person has looked at it, and we may not be allowed to say why. Write to Support if an order is refused.',
       'One NIN verifies one Klyro account. Using somebody else’s identity, even with their permission, ends your access to naira services.',
     ] },
     { id: 'passkey', title: 'Your passkey', body: [
@@ -209,6 +211,7 @@ export const TERMS: LegalDoc = {
       'If this text is translated, the English version decides. Notices to you appear in the app or go to your confirmed email.',
     ] },
     { id: 'contact', title: 'Contact', body: [
+      { rows: companyRows },
       'Open Support in the Klyro app. For a payment, include its transaction number. We will never ask for your passkey, PIN, NIN, one-time code or recovery code, and never start a call or chat asking you to move money “to keep it safe”.',
     ] },
   ],

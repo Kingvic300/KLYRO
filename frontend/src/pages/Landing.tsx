@@ -9,6 +9,7 @@ import { Snippet } from '../components/Snippet'
 import { KeyholeStory } from '../components/KeyholeStory'
 import { NetworkLogo, TokenLogo } from '../components/TokenLogo'
 import { Stroke } from '../components/Stroke'
+import { COMPANY_LINE } from '../lib/company'
 
 const wrap = 'w-full px-5 sm:px-8 2xl:px-16'
 
@@ -509,7 +510,11 @@ export function Footer() {
             ))}
           </nav>
         </div>
-        <p className="text-sm text-dim">Live on Stellar mainnet. Not audited: keep amounts small.</p>
+        <p className="text-sm text-dim">
+          Run by {COMPANY_LINE}.
+          <br />
+          Live on Stellar mainnet. Not audited: keep amounts small.
+        </p>
       </div>
     </footer>
   )

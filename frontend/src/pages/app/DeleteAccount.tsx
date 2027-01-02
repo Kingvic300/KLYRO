@@ -158,6 +158,7 @@ function Remove({ ready, why }: { ready: boolean; why: string[] }) {
       <ul className="space-y-1.5 text-sm text-dim">
         <li>• Your activity, devices, recurring payments, identity checks (your NIN and BVN can be used again) and deposit memo are erased.</li>
         <li>• Records of finished naira, bill and bridge payments are kept, as the law requires.</li>
+        <li>• If you used naira, a sealed record of your name and contact details is kept for five years, as the law requires. Then it is erased.</li>
         <li>• Your wallet stays on the blockchain, empty. Nobody can use it without your fingerprint or face.</li>
         <li>• You can remove Klyro from your device's saved sign-ins afterwards.</li>
       </ul>

@@ -1,7 +1,7 @@
 /** The console's frame: navigation, theme, and the page heading every page uses. */
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeftRight, ChartColumn, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, RefreshCw, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, ChartColumn, Code2, CornerDownLeft, Gauge, Inbox, LogOut, Menu, Moon, PanelLeft, RefreshCw, Scale, Search, Server, ShieldCheck, Sun, Users, Wallet, X } from 'lucide-react'
 import { api, setSession, type Row } from '../lib/api'
 import { useAdmin } from '../lib/context'
 import { STELLAR_ADDR } from '../lib/format'
@@ -9,8 +9,9 @@ import { NetworkLogo } from '../components/TokenLogo'
 import { Boundary } from '../components/Boundary'
 import { cx, Sk, toast } from '../components/ui'
 import { onRefresh, refreshAll } from '../lib/refresh'
+import { can, type Permission } from '../lib/roles'
 
-type Page = { label: string; to: string }
+type Page = { label: string; to: string; needs?: Permission }
 type Section = { label: string; group?: string; icon: typeof Users; pages: Page[] }
 /** The rail holds one row per kind of work, under a heading where it has a `group`; the pages inside it are tabs at the top. */
 const NAV: Section[] = [
@@ -34,6 +35,7 @@ const NAV: Section[] = [
   { label: 'Treasury', group: 'Business', icon: Wallet, pages: [{ label: 'Treasury', to: '/treasury' }] },
   { label: 'Analytics', group: 'Business', icon: ChartColumn, pages: [{ label: 'Analytics', to: '/analytics' }] },
   { label: 'System', group: 'Operations', icon: Server, pages: [{ label: 'Server logs', to: '/system' }, { label: 'Errors', to: '/errors' }] },
+  { label: 'Compliance', group: 'Operations', icon: Scale, pages: [{ label: 'Compliance', to: '/compliance', needs: 'aml' }] },
   { label: 'Team', group: 'Operations', icon: ShieldCheck, pages: [{ label: 'Staff and roles', to: '/staff' }, { label: 'Audit log', to: '/r/audit' }] },
 ]
 
@@ -132,7 +134,7 @@ export default function Shell() {
   useEffect(() => setMenu(false), [loc.pathname])
 
   const has = useMemo(() => new Set(resources.map((r) => r.key)), [resources])
-  const nav = NAV.map((g) => ({ ...g, pages: g.pages.filter((p) => !p.to.startsWith('/r/') || has.has(p.to.slice(3))) })).filter((g) => g.pages.length)
+  const nav = NAV.map((g) => ({ ...g, pages: g.pages.filter((p) => (!p.needs || can(role, p.needs)) && (!p.to.startsWith('/r/') || has.has(p.to.slice(3)))) })).filter((g) => g.pages.length)
   const at = here.startsWith('/users/') ? '/r/users' : here.startsWith('/developers/') ? '/developers' : here
   const section = nav.find((g) => g.pages.some((p) => p.to === at))
   const items: Item[] = nav.flatMap((g) => g.pages.map((p) => ({ to: p.to, label: p.label, group: g.label, icon: g.icon })))

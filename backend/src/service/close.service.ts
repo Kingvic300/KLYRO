@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import type { Ctx } from '../configuration/context'
 import { ApiError } from '../exception/errors'
 import { closeName } from './ids/registry'
+import { keepIdentity } from './aml/closed'
 import { blockersFor } from './stellar/close'
 
 @Injectable()
@@ -25,6 +26,7 @@ export class CloseService {
     const db = await ctx.db.connect()
     try {
       await db.query('begin')
+      await keepIdentity(ctx, db, address) // the law asks for five years; sealed and apart
       // Orders not yet paid can't be paid any more.
       await db.query(`update cashout_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_deposit'`, [address])
       await db.query(`update onramp_orders set status = 'expired', updated_at = now() where address = $1 and status = 'awaiting_payment'`, [address])

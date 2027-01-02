@@ -115,7 +115,7 @@ export async function redirectUnpayable(ctx: Ctx, o: Row): Promise<Row> {
 export async function settleQuote(ctx: Ctx, d: BuyDestination, amountNgn: number) {
   assertRouteCap(ctx, d, amountNgn)
   const q = await quoteTo(ctx, d, amountNgn, true)
-  if (Number(q.usdc) > MOST_USDC) throw new ApiError(400, 'settle_limit', `One order can carry at most ${MOST_USDC.toLocaleString('en-US')} USDC. Split it.`)
+  if (Number(q.usdc) > MOST_USDC) throw new ApiError(400, 'settle_limit', `One order can carry at most ${MOST_USDC.toLocaleString('en-US')} USDC.`)
   return q
 }
 

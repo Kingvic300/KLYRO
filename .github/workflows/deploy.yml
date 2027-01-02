@@ -55,6 +55,8 @@ jobs:
           provenance: false
           build-args: |
             VITE_KLYRO_API=https://api.klyro.usestakesync.xyz
+            VITE_COMPANY_ADDRESS=${{ vars.COMPANY_ADDRESS }}
+            VITE_CONTACT_EMAIL=${{ vars.CONTACT_EMAIL }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}

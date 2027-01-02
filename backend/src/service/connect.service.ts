@@ -11,6 +11,8 @@ import { b64Field } from '../dtos/common.dto'
 import { rateLimit } from '../utils/ratelimit'
 import { b64url, decodeB64, randomToken } from '../utils/encoding'
 import { verifyAssertion } from './auth/webauthn'
+import { screenPerson } from './aml/screen'
+import { hash } from './stellar/kyc'
 import { stellarAddress, recipientAddress, amount as amountField, baseAccount, fromUnits, muxed, toUnits } from './stellar/actions'
 import { stellarNet } from './stellar/net'
 import { refuseExpired } from './connect/problems'
@@ -404,6 +406,7 @@ export class ConnectService {
        on conflict (app_id, customer_ref) do update set first_name = $4, last_name = $5, email = $6, phone = $7, updated_at = now()`,
       [app.id, i.customerRef, ref, i.firstName, i.lastName, i.email, i.phone],
     )
+    await screenPerson(ctx, { appId: app.id, customerRef: i.customerRef, ninHash: hash(ctx, 'nin', i.nin), names: [`${i.firstName} ${i.lastName}`] })
     const { verifyPerson } = await import('./stellar/onramp')
     const linqRef = await verifyPerson(ctx, ref, i, i.nin, async (held) => {
       const own = (await ctx.db.query('select customer_ref, verified_at from connect_naira_customers where app_id = $1 and linq_ref = $2', [app.id, held])).rows[0]

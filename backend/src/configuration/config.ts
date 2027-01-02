@@ -328,6 +328,14 @@ const Env = z.object({
   GECKOTERMINAL_API_BASE_URL: z.string().url().default('https://api.geckoterminal.com/api/v2'),
   /** Keys the hash of each NIN verified through Linq (the number itself is never stored). */
   KYC_HASH_SECRET: z.string().min(16).default('dev-only-kyc-hash-secret-change-me'),
+  /** Checks names on naira orders against the UN and Nigerian sanctions lists, and watches naira orders for unusual patterns (service/aml). Default: on in production only. */
+  SANCTIONS_SCREENING: bool.optional(),
+  SANCTIONS_UN_URL: z.string().url().default('https://scsanctions.un.org/resources/xml/en/consolidated.xml'),
+  SANCTIONS_NG_URL: z.string().url().default('https://nigsac.gov.ng/api/v1'),
+  /** Naira in and out within 24 hours that opens an alert. */
+  AML_DAY_NGN: int.default(5_000_000),
+  /** US dollars cashed out in 7 days, with no identity check, that opens an alert. */
+  AML_UNIDENTIFIED_USD: int.default(1_000),
   /** Airtime, data, electricity and TV on Stellar: linq = Linq B2B bills (airtime for now); vtpass = VTpass API; mock = development only; none = off. Default: mock in development; in production linq when Linq is on, otherwise none. */
   BILLS_PROVIDER: z.enum(['linq', 'vtpass', 'mock', 'none']).optional(),
   VTPASS_BASE_URL: z.string().url().default('https://sandbox.vtpass.com'),
@@ -435,7 +443,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Invalid configuration: ${issues}`)
   }
   const prod = parsed.data.NODE_ENV === 'production'
-  const e = { ...parsed.data, BILLS_PROVIDER: parsed.data.BILLS_PROVIDER ?? (prod ? (parsed.data.LINQ_ENABLED && parsed.data.LINQ_API_KEY ? 'linq' : 'none') : 'mock') }
+  const e = { ...parsed.data, SANCTIONS_SCREENING: parsed.data.SANCTIONS_SCREENING ?? prod, BILLS_PROVIDER: parsed.data.BILLS_PROVIDER ?? (prod ? (parsed.data.LINQ_ENABLED && parsed.data.LINQ_API_KEY ? 'linq' : 'none') : 'mock') }
   const networks: Partial<Record<NetworkName, NetworkConfig>> = {}
   if (e.DEVNET_RPC_URL && e.DEVNET_PROGRAM_ID) {
     networks.devnet = {

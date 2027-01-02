@@ -26,6 +26,15 @@ export const POLICY = [
 
 export const CHANGELOG: Entry[] = [
   {
+    date: '2027-01-02',
+    items: [
+      app('changed', 'The company behind Klyro, by name', 'The terms and the privacy policy now name StakeSync Limited (RC 10096209), which runs Klyro.'),
+      app('changed', 'Name checks on naira orders', 'Nigerian law asks for names on naira orders to be checked against the United Nations and Nigerian sanctions lists. If an order is refused, write to Support. Money already in your account is not affected.'),
+      app('changed', 'What is kept when you close an account', 'If you used naira, a sealed record of who you are is kept for five years, as the law requires, then erased. The privacy policy says what is in it.'),
+      { kind: 'changed', title: 'Name checks on naira customers and payouts', body: 'Names are checked against the UN and Nigerian sanctions lists. A close match answers 403 order_refused on POST /naira/customers, /naira/orders and /naira/payouts. Don’t retry it: the person can write to Klyro Support. Nothing else changes.' },
+    ],
+  },
+  {
     date: '2027-01-01',
     items: [
       app('changed', 'ETH is on Base, and says so', 'ETH on Ethereum is no longer offered in Receive, Send and Swap, and ETH can no longer be bought with naira. ETH you hold is on Base: Home now shows that, and you can still send and swap it. USDC and USDT on Ethereum still work. Orders already under way finish as normal.'),

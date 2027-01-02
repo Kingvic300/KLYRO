@@ -35,6 +35,7 @@ import { HORIZON, cashoutOff, dec, linq } from './cashout'
 import { orderKey, suiDirect } from '../sui/buy-direct'
 import type { BuyDestination } from './buy'
 import { notifyApp, settleTick } from '../connect/naira-settle'
+import { screenBuyer } from '../aml/screen'
 
 type Status = 'awaiting_payment' | 'processing' | 'received' | 'delivered' | 'failed' | 'expired' | 'refunding' | 'refunded'
 const FINAL = new Set<Status>(['delivered', 'failed', 'expired', 'refunded'])
@@ -325,6 +326,7 @@ export async function verifyPerson(ctx: Ctx, ref: string, p: Person, nin: string
  */
 export async function openOrder(ctx: Ctx, o: { linqRef: string; amountNgn: number; deliverTo: string; appId?: string; appCustomerRef?: string; metadata?: unknown; idempotencyKey?: string; dest?: BuyDestination; payee?: string; settleChoice?: 'address' | 'app' }) {
   const n = stellarNet(ctx)!
+  await screenBuyer(ctx, o.linqRef)
   const rate = await onrampRate(ctx)
   // Whole cents of USDC that the naira buys at this rate (rounded down: never promise more).
   const usdc = toUnits((Math.floor((o.amountNgn / rate) * 100) / 100).toFixed(2))

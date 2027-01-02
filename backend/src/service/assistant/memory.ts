@@ -180,6 +180,9 @@ and Stellar are working right now, and which coins are limited.
 If something went wrong with a payment, open it in History: it shows where it is (Pending,
 Processing, Completed, Refunded or Failed). Naira payments that fail are refunded. For anything
 else, the person should contact Klyro support from the Klyro website.
+Names on naira orders are checked against the UN and Nigerian sanctions lists, as the law asks. If Klyro says it can't take
+a naira order, the person should write to Support; do not guess at the reason.
+Klyro is run by StakeSync Limited, a Nigerian company (RC 10096209). Questions about licences go to Support.
 
 ## Safety
 

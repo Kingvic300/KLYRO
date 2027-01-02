@@ -25,6 +25,7 @@ const ErrorLog = lazy(() => import('./pages/ErrorLog'))
 const Developers = lazy(() => import('./pages/Developers'))
 const DeveloperPage = lazy(() => import('./pages/Developer'))
 const Recover = lazy(() => import('./pages/Recover'))
+const Compliance = lazy(() => import('./pages/Compliance'))
 const Treasury = lazy(() => import('./pages/Treasury'))
 const Transactions = lazy(() => import('./pages/Transactions'))
 reloadWhenNotLoaded()
@@ -68,6 +69,7 @@ function App() {
           <Route path="r/:key" element={<Resource />} />
           <Route path="users/:address" element={<User />} />
           <Route path="recover" element={<Recover />} />
+          <Route path="compliance" element={<Compliance />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="treasury" element={<Treasury />} />
           <Route path="transactions" element={<Transactions key="all" />} />

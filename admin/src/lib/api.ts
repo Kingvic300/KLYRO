@@ -102,6 +102,27 @@ const qs = (p: BrowseParams) => {
   return u.toString()
 }
 
+/** A compliance alert, as the list shows it. */
+export interface AmlAlert {
+  id: string
+  kind: string
+  status: 'open' | 'review' | 'cleared' | 'reported'
+  blocks: boolean
+  address: string | null
+  app_id: string | null
+  customer_ref: string | null
+  summary: string
+  due_at: string
+  created_at: string
+  closed_at: string | null
+}
+export interface ClosedRecord {
+  address: string
+  closedAt: string
+  deleteAfter: string
+  record: Record<string, unknown>
+}
+
 export const api = {
   login: (email: string) => call<{ ok: true }>('POST', '/v1/admin/login', { email }),
   verify: (email: string, code: string) => call<{ token: string; email: string; expiresIn: number }>('POST', '/v1/admin/login/verify', { email, code }),
@@ -152,6 +173,21 @@ export const api = {
     }>('GET', `/v1/admin/disputes/${id}/case`),
   triage: (id: string, b: { assignee?: string | null; priority?: string }) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/triage`, b),
   caseNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/disputes/${id}/notes`, { note }),
+  amlAlerts: (status: string, offset: number) => call<{ on: boolean; items: AmlAlert[]; counts: { waiting: number; cleared: number; reported: number }; lists: { id: string; name: string; entries: number; loadedAt: string | null; error: string | null }[] }>('GET', `/v1/admin/aml/alerts?status=${status}&offset=${offset}`),
+  amlAlert: (id: string) =>
+    call<{
+      alert: AmlAlert & { detail: Record<string, unknown> }
+      person: { first_name: string; last_name: string; email: string; phone: string } | null
+      notes: { note: string; author: string; created_at: string }[]
+      others: { id: string; kind: string; status: string }[]
+      closed: { id: string; closed_at: string }[]
+      draft: string
+    }>('GET', `/v1/admin/aml/alerts/${id}`),
+  amlNote: (id: string, note: string) => call<{ ok: true }>('POST', `/v1/admin/aml/alerts/${id}/notes`, { note }),
+  amlDecide: (id: string, b: { status: string; note: string; reference?: string }) => call<{ ok: true }>('POST', `/v1/admin/aml/alerts/${id}/decide`, b),
+  amlPaste: (text: string) => call<{ entries: number; people: number }>('POST', '/v1/admin/aml/lists/nigeria', { text }),
+  amlClosed: (address: string) => call<{ items: { id: string; closed_at: string; delete_after: string }[] }>('GET', `/v1/admin/aml/closed?address=${encodeURIComponent(address)}`),
+  amlOpenClosed: (id: string, reason: string) => call<ClosedRecord>('POST', `/v1/admin/aml/closed/${id}/open`, { reason }),
   recoveries: () => call<{ enabled: boolean; items: RecentRecovery[] }>('GET', '/v1/admin/recoveries'),
   findAccounts: (q: string) => call<{ enabled: boolean; items: RecoverAccount[] }>('GET', `/v1/admin/recoveries?q=${encodeURIComponent(q)}`),
   recoveryPasskey: () => call<{ ready: boolean }>('GET', '/v1/admin/recovery-passkey'),

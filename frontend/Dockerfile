@@ -2,6 +2,10 @@
 FROM node:24-bookworm-slim AS build
 ARG VITE_KLYRO_API
 ENV VITE_KLYRO_API=$VITE_KLYRO_API
+# Shown in the terms and the privacy policy. Left out of the page when empty.
+ARG VITE_COMPANY_ADDRESS=
+ARG VITE_CONTACT_EMAIL=
+ENV VITE_COMPANY_ADDRESS=$VITE_COMPANY_ADDRESS VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY sdk/package.json sdk/

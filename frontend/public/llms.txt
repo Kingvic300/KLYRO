@@ -687,6 +687,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 400 | `invalid_idempotency_key` | The `Idempotency-Key` header must be 8 to 128 letters, digits, dots, colons, dashes or underscores |
 | 409 | `idempotency_in_progress` | A request with this `Idempotency-Key` is still running; retry shortly |
 | 401 | `unauthorized` | Missing, unknown or revoked API key |
+| 403 | `order_refused` | Klyro can't take this naira order, payout or customer. Don't retry it; the person can write to Klyro Support |
 | 403 | `read_only_key` | A read-only key tried to create or change something |
 | 404 | `not_found` | No such route, or no such object for this app |
 | 404 | `not_klyro` | That address or username isn't a Klyro wallet |
@@ -699,7 +700,7 @@ Every error is JSON `{ "error": "<for people>", "code": "<for code>" }` with a m
 | 503 | `onramp_unavailable`, `cashout_unavailable` | The naira provider is busy or answered something unusable; retry shortly with the same idempotency key |
 | 503 | `rate_moved` | The naira rate moved before a cash-out reached the bank; the USDC is returned |
 | 409 | `payout_expired` | That idempotency key belongs to a payout that closed unpaid (`payoutId`). Don't pay its deposit; open a new payout with a new key |
-| 400 | `payout_limit` | The coin is worth more than one payout can carry; split it |
+| 400 | `payout_limit` | The coin is worth more than one payout can carry |
 | 503 | `payouts_unavailable` | Payouts aren't set up on this deployment |
 | 503 | `not_configured`, `unavailable` | Stellar or a dependency isn't reachable; retry shortly |
 
@@ -708,7 +709,8 @@ Popup errors (the promise rejects with `code`): `declined` (the user said no), `
 ## Changelog and brand
 
 - Dated changes to amounts, fees, fields and webhooks: https://klyro.usestakesync.xyz/changelog. Changes to amounts, fees or what a field means are announced there at least 30 days ahead; deprecated fields keep working for at least 90 days.
-- Latest (2026-12-31): receive requests (`/receives`): be paid in any listed coin on its own network, with `receive.<event>` webhooks. `GET /transfers/:chain/:txHash` also gives `at` and `sent`. Nothing that worked before changes.
+- Latest (2027-01-02): names on naira customers, orders and payouts are checked against the UN and Nigerian sanctions lists. A close match answers `403 order_refused`. Nothing else changes.
+- 2026-12-31: receive requests (`/receives`): be paid in any listed coin on its own network, with `receive.<event>` webhooks. `GET /transfers/:chain/:txHash` also gives `at` and `sent`. Nothing that worked before changes.
 - 2026-12-31: transfers of one coin on its own network, such as MON to MON (`GET /transfers/assets`, `POST /transfers`, `GET /transfers/:chain/:txHash`). Nothing that worked before changes.
 - 2026-12-30: `GET /networks`, `GET /accounts/:address/networks` (with the owner's consent), and a Klyro ID as `to.address` of a swap on any network where its owner takes payments from anyone. Nothing that worked before changes.
 - 2026-12-28: webhooks are retried for three days and can be sent again from the console; lists have pages (`before`, `limit`); naira orders refuse exchange addresses that need a memo and unknown contracts; an app with open orders can't be deleted; higher hourly limits.
