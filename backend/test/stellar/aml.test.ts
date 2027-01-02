@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import type { Ctx } from '../../src/configuration/context'
 import { tx } from '../../src/data/db'
+import { mails } from '../../src/service/email/messages'
 import { createStaffSession } from '../../src/service/admin/admin'
 import { PERMISSIONS, ROLES, allowed } from '../../src/service/admin/roles'
 import { AmlService } from '../../src/service/aml.service'
@@ -185,6 +186,26 @@ describe('with a database', () => {
     expect(shared.cashouts).toHaveLength(3)
     const split = await new AmlService(ctx).get(all.find((a) => a.kind === 'split')!.id, 'boss@aml.test')
     expect(split.draft).toContain('NGN 490000')
+  })
+
+  it('says a list is missing only after trying to load it, and does not call that a suspicious payment', async () => {
+    await ctx.db.query('delete from sanctions_lists')
+    await monitorTick(ctx) // the first minute after a start: nothing has been tried
+    expect(await alerts()).toEqual([])
+    net.ng = false
+    await refreshLists(ctx)
+    await monitorTick(ctx)
+    expect((await alerts()).map((a) => [a.kind, a.detail.list])).toEqual([['list_old', 'ng']])
+    await ctx.db.query(`update sanctions_lists set loaded_at = now() - interval '4 days' where list = 'un'`)
+    await monitorTick(ctx)
+    expect((await alerts()).map((a) => a.detail.list).sort()).toEqual(['ng', 'un'])
+
+    const text = (people: number, lists: number) => JSON.stringify(mails.amlForStaff('https://a.test', 'https://b.test', people, lists))
+    expect(text(0, 1)).toContain('1 sanctions list did not update')
+    expect(text(0, 1)).not.toMatch(/NFIU|suspicious|24 hours/)
+    expect(text(2, 0)).toMatch(/2 compliance alerts[^]*24 hours/)
+    expect(text(2, 0)).not.toContain('sanctions list')
+    expect(text(1, 1)).toMatch(/24 hours[^]*Also, 1 sanctions list did not update/)
   })
 
   it('is closed to staff without the role, whatever the address looks like', async () => {

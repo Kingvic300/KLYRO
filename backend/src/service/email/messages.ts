@@ -406,20 +406,26 @@ export const mails = {
       app,
     ),
 
-  /** To staff: a new developer request to review. */
-  amlForStaff: (app: string, adminUrl: string, n: number): RenderedMail =>
-    renderMail(
+  /** To staff: new compliance alerts. `people` are about customers or payments; `lists` are sanctions lists that did not load. */
+  amlForStaff: (app: string, adminUrl: string, people: number, lists: number): RenderedMail => {
+    const some = (n: number, what: string) => `${n} ${what}${n > 1 ? 's' : ''}`
+    const title = people ? some(people, 'new compliance alert') : `${some(lists, 'sanctions list')} did not update`
+    return renderMail(
       {
-        subject: `${n} compliance alert${n > 1 ? 's' : ''} to look at`,
-        preheader: 'Open Klyro Admin to see what was noticed.',
+        subject: people ? `${some(people, 'compliance alert')} to look at` : title,
+        preheader: people ? 'Open Klyro Admin to see what was noticed.' : 'This is not about a customer or a payment.',
         tag: { text: 'Needs a look', tone: 'warn' },
-        title: `${n} new compliance alert${n > 1 ? 's' : ''}`,
-        body: ['Look at each one today. The law gives 24 hours to report a suspicious payment to the NFIU, and forbids telling the person about it. Details are in Klyro Admin only.'],
+        title,
+        body: [
+          ...(people ? ['Look at each one today. The law gives 24 hours to report a suspicious payment to the NFIU, and forbids telling the person about it. Details are in Klyro Admin only.'] : []),
+          ...(lists ? [`${people ? `Also, ${some(lists, 'sanctions list')} did not update. That` : 'This'} is not about a customer or a payment, and there is nothing to report. Klyro keeps trying. Compliance in Klyro Admin says which list, and lets you paste in Nigeria’s.`] : []),
+        ],
         button: { label: 'Open Klyro Admin', url: adminUrl },
         reason: 'You get this because you own Klyro or handle its compliance.',
       },
       app,
-    ),
+    )
+  },
   stuckForStaff: (app: string, adminUrl: string, items: { id: string; what: string; since: Date }[]): RenderedMail =>
     renderMail(
       {

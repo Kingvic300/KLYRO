@@ -63,8 +63,9 @@ export async function monitorTick(ctx: Ctx) {
   for (const r of await q('select address, first_name, last_name, bank_account_name, flagged_at from linq_customers where flagged_at is not null and verified_at is not null', []))
     await openAlert(ctx, { kind: 'name_differs', address: r.address, summary: `Typed ${r.first_name} ${r.last_name}; the bank says ${r.bank_account_name}`, detail: { typed: `${r.first_name} ${r.last_name}`, bank: r.bank_account_name }, dedupe: `name_differs|${r.address}|${new Date(r.flagged_at).toISOString()}` })
 
+  // A list nobody has tried to load yet is still starting up, not missing.
   for (const l of await listStates(ctx))
-    if (!l.loadedAt || Date.now() - new Date(l.loadedAt).getTime() > 3 * 86_400_000)
+    if (l.loadedAt ? Date.now() - new Date(l.loadedAt).getTime() > 3 * 86_400_000 : l.triedAt)
       await openAlert(ctx, { kind: 'list_old', summary: `${l.name} ${l.loadedAt ? 'has not updated for over 3 days' : 'has never loaded, so nobody is checked against it'}`, detail: { list: l.id, error: l.error }, dedupe: `list_old|${l.id}|${week}` })
 
   return tellStaff(ctx)
@@ -82,12 +83,14 @@ export async function sanctionsTick(ctx: Ctx) {
 
 /** One email for what is new, to owners and compliance staff only. It names nobody. */
 async function tellStaff(ctx: Ctx) {
-  const ids = (await ctx.db.query(`select id from aml_alerts where told_at is null and status = 'open' limit 500`)).rows.map((r) => r.id as string)
+  const fresh = (await ctx.db.query(`select id, kind from aml_alerts where told_at is null and status = 'open' limit 500`)).rows as { id: string; kind: string }[]
+  const ids = fresh.map((a) => a.id)
+  const lists = fresh.filter((a) => a.kind === 'list_old').length
   if (!ids.length || !ctx.email) return { told: 0 }
   const rows = (await ctx.db.query(`select email from staff_emails where role in ('owner', 'compliance')`)).rows.map((r) => r.email as string)
   let sent = 0
   for (const to of new Set([...ctx.cfg.STAFF_EMAILS, ...rows].map((e) => e.trim().toLowerCase()).filter(Boolean)))
-    await ctx.email.send({ to, ...mails.amlForStaff(ctx.cfg.APP_URL, ctx.cfg.ADMIN_ORIGINS[0] ?? ctx.cfg.APP_URL, ids.length) }).then(() => sent++, (e: Error) => ctx.log.warn({ err: e.message }, 'compliance email not sent to one address'))
+    await ctx.email.send({ to, ...mails.amlForStaff(ctx.cfg.APP_URL, ctx.cfg.ADMIN_ORIGINS[0] ?? ctx.cfg.APP_URL, ids.length - lists, lists) }).then(() => sent++, (e: Error) => ctx.log.warn({ err: e.message }, 'compliance email not sent to one address'))
   if (sent) await ctx.db.query('update aml_alerts set told_at = now() where id = any($1)', [ids])
   return { told: sent ? ids.length : 0 }
 }

@@ -140,6 +140,6 @@ export async function listStates(ctx: Ctx) {
   const rows = new Map((await ctx.db.query('select * from sanctions_lists')).rows.map((r) => [r.list as string, r]))
   return (Object.keys(LISTS) as ListId[]).map((id) => {
     const r = rows.get(id)
-    return { id, name: LISTS[id], entries: Number(r?.entries ?? 0), source: (r?.source as string | undefined) ?? null, loadedAt: r?.loaded_at ?? null, error: (r?.error as string | undefined) ?? null }
+    return { id, name: LISTS[id], entries: Number(r?.entries ?? 0), source: (r?.source as string | undefined) ?? null, loadedAt: r?.loaded_at ?? null, triedAt: r?.tried_at ?? null, error: (r?.error as string | undefined) ?? null }
   })
 }
