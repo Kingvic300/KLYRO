@@ -139,7 +139,9 @@ The live list of networks and what each can do is in "Live facts" below. Trust i
 - Klyro as guardian of the other networks (Security, Recovery, Protect these networks): the recovery code is cut in two. You
   keep one half and Klyro the other; neither opens anything alone, so Klyro cannot take the money. After losing every device,
   recover the Klyro account on Stellar first (that has the wait you can cancel), then type your half at /recover-code. Each
-  network with money needs one approval to be covered (Sui two). Klyro cannot give back a half you lose. You can also
+  network with money needs one approval to be covered (Sui two). Where Klyro has switched it on, you can save your half to your
+  own Google Drive, with a password if you want, and get it back at /recover-code; Google alone opens nothing, and a forgotten
+  password cannot be reset. Klyro cannot give back a half you lose. You can also
   keep the whole code yourself: it then works at once, for anyone who has it.
 - Night guard (Security, Lock): off until the owner turns it on. They pick hours (11pm to 6am to start with) and a dollar
   total that can leave in one night, across Stellar, Sui, Base and Monad together. Anything over it is refused until the

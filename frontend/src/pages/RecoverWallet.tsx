@@ -9,7 +9,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Clock, Fingerprint, KeyRound, LifeBuoy, Mail, Share2, Users } from 'lucide-react'
 import { Logo } from '../components/Logo'
 import { toast } from '../components/Toast'
-import { Button, CopyText, Field, Panel, Segmented, SkeletonPanel } from '../components/ui'
+import { Button, CopyText, cx, Field, Panel, Segmented, SkeletonPanel } from '../components/ui'
 import { createPasskey, explainPasskeyError, type PasskeyRecord } from '../lib/passkey'
 import { emailRecovery, recoveryCode } from '../lib/recoveryCode'
 import { connectStellar, isStellarAddress, samePasskey, usernames, walletRecovery, type WalletRecovery } from '../lib/stellar'
@@ -44,6 +44,13 @@ function fromLink(): Sent | null {
   return isStellarAddress(wallet) && email ? { wallet, email } : null
 }
 
+/** Solana and the rest come with the recovery code, which Klyro's half opens only once the account is back. */
+const STEPS = [
+  ['Prove it’s you', 'With your email, or your guardians.'],
+  ['Wait', 'Your old phone is told and can cancel. Then your Klyro account opens here.'],
+  ['Open your other networks', 'With your half of the recovery code, from Google Drive or as you wrote it down.'],
+] as const
+
 export default function RecoverWallet() {
   const [link] = useState(fromLink)
   // A link for another account starts afresh; the same one goes back to where it was.
@@ -60,8 +67,16 @@ export default function RecoverWallet() {
         </Link>
       </div>
       <div>
-        <h1 className="font-display text-3xl font-semibold">Recover your wallet</h1>
-        <p className="mt-2 text-sm text-dim">Lost the device with your fingerprint or face? Set up this device, prove it's you, and after a wait your Klyro account on Stellar opens here.</p>
+        <h1 className="font-display text-3xl font-semibold">I lost my phone</h1>
+        <p className="mt-2 text-sm text-dim">Get back what you protected, on this one. Your addresses stay the same.</p>
+        <ol className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+          {STEPS.map(([title, note], i) => (
+            <li key={title} aria-current={i === (s ? 1 : 0) ? 'step' : undefined} className={cx('rounded-xl border px-4 py-3', i === (s ? 1 : 0) ? 'border-acid bg-acid/10' : 'border-line')}>
+              <span className="block font-medium">{i + 1}. {title}</span>
+              <span className="block text-xs text-dim">{note}</span>
+            </li>
+          ))}
+        </ol>
       </div>
       {s ? <Progress s={s} onReset={() => (localStorage.removeItem(KEY), setS(null))} /> : link ? <EmailStart link={link} onStarted={setS} /> : <Ways onStarted={setS} />}
       <Link to="/recover-code" className="flex items-center gap-3 rounded-2xl border border-line px-5 py-4 text-sm transition-colors hover:border-line-strong">
@@ -227,7 +242,7 @@ function Progress({ s, onReset }: { s: Saved; onReset: () => void }) {
       await connectStellar(s.rec)
       localStorage.removeItem(KEY)
       const code = await recoveryCode.get(s.wallet).then((x) => x.code, () => null)
-      toast.success('Your wallet is back', code ? 'Now use your recovery code to open your other networks too.' : 'This device is now the one that signs for it.')
+      toast.success('Your wallet is back', code ? 'One step left: open your other networks with your half of the recovery code.' : 'This device is now the one that signs for it.')
       nav(code ? '/recover-code' : '/app', { replace: true })
     } catch (e) {
       toast.error('Not finished', (e as Error).message)

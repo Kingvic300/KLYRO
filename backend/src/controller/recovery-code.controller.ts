@@ -57,6 +57,12 @@ export class RecoveryCodeController {
     return this.vaults.save(wallet, body)
   }
 
+  /** Google's id for Klyro's app, when people can keep their half in their own Google Drive. Klyro's server takes no part in that. */
+  @Get('recovery-code/config')
+  config() {
+    return { google: this.ctx.cfg.GOOGLE_CLIENT_ID ?? null }
+  }
+
   /** Klyro's half of a code kept in two. Signed by a passkey the wallet's contract accepts now. */
   @Post('recovery-code/half')
   @HttpCode(200)

@@ -62,12 +62,33 @@ export const recoveryCode = {
 export async function secretFrom(text: string): Promise<Uint8Array> {
   const whole = readCode(text)
   if (whole) return whole
+  return joinHalves(halfOf(text), await klyroHalf())
+}
+/** The person's half as typed, or a plain refusal. */
+export function halfOf(text: string): Uint8Array {
   const half = readHalf(text)
   if (!half) throw new Error('Check the code. It has 32 letters and numbers, and one of them looks wrong.')
+  return half
+}
+async function klyroHalf(): Promise<string> {
   const wallet = myAddress()
   if (!wallet || !myPasskey()) throw new Error('This is your half of the code. Recover your Klyro account on this device first, then come back with it.')
-  const { half: klyro } = await call<{ half: string }>('POST', '/v1/recovery-code/half', { wallet, ...(await signed('half', wallet)) })
-  return joinHalves(half, klyro)
+  return (await call<{ half: string }>('POST', '/v1/recovery-code/half', { wallet, ...(await signed('half', wallet)) })).half
+}
+/** The same from halves kept in Google Drive: the one that fits Klyro's half now. Klyro is asked once. */
+export async function secretFromAny(halves: string[]): Promise<Uint8Array> {
+  const klyro = await klyroHalf()
+  for (const h of halves) {
+    const secret = joinHalves(halfOf(h), klyro)
+    try {
+      await openVault(secret)
+      return secret
+    } catch (e) {
+      secret.fill(0)
+      if (!(e instanceof StellarError && e.status === 404)) throw e
+    }
+  }
+  throw new Error('The half in that Google Drive is from an older code. Type the half of your current one.')
 }
 
 /* ------------------------------------------------------------------ Base and Monad */

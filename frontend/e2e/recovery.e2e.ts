@@ -1,6 +1,7 @@
 /**
  * The recovery screens in a real browser at phone size, with a stand-in API and a virtual passkey: recovering with an
- * email code, opening money with a recovery code (and refusing a transaction that pays someone else), and making a code.
+ * email code, opening money with a recovery code (and refusing a transaction that pays someone else), making a code, and
+ * keeping half of it in a stand-in Google Drive.
  *
  *   VITE_KLYRO_API=http://klyro.test KLYRO_WEB_PORT=5199 npm run dev -w frontend     (another terminal)
  *   npx tsx frontend/e2e/recovery.e2e.ts [folder for screenshots]
@@ -52,6 +53,10 @@ let submitted: { signature: Hex } | null = null
 let savedVault: Record<string, unknown> | null = null
 let halfAsked: any = null
 let hash: Hex = '0x'
+let googleOn = false
+let googleSays = 'yes'
+const files = new Map<string, any>()
+let fileNo = 0
 const full = (k: string) => Buffer.from(p256.Point.fromHex(Buffer.from(k, 'base64').toString('hex')).toBytes(false)).toString('base64')
 const state = () => ({ address: WALLET, exists: true, passkeys: [], devices: [], limits: {}, allowlistOn: false, allowlist: [], lock: null, recoveryConfig: null, recovery: null, pendingUpgrade: null, balances: { USDC: '5', XLM: '3' }, wasmHash: null })
 
@@ -61,6 +66,7 @@ function answer(method: string, path: string, body: any): [number, unknown] {
   if (path === '/v1/email-recovery/verify') return body.code === '123456' ? [200, { wallet: WALLET }] : [400, { error: 'Wrong or expired code. Check the email, or ask for a new code.', code: 'invalid_code' }]
   if (path.startsWith('/v1/wallet/recovery/')) return [200, { wallet: WALLET, starknet: null, pending: null, networks: { stellar: { guardians: ['G'], threshold: 1, timelockSecs: 172800, newKey: full(device), approvals: ['G'], executableAt: Math.floor(Date.now() / 1000) - 5 }, starknet: null } }]
   if (path === '/v1/evm/wallet/config') return [200, { enabled: true, networks: [net] }]
+  if (path === '/v1/recovery-code/config') return [200, { google: googleOn ? 'test-1.apps.googleusercontent.com' : null }]
   if (path === '/v1/recovery-code/half') return (halfAsked = body), [200, { half: savedVault!.klyroHalf }]
   if (path === '/v1/recovery-code/open') {
     if (body.id === vaultId(secret)) return [200, { wallet: WALLET, ciphertext, evm: { address: SENDER, networks: [{ id: 'base', name: 'Base', covered: true, inSync: false, balances: { USDC: '12', ETH: '0' } }] } }]
@@ -101,6 +107,32 @@ try {
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers })
     const [status, json] = answer(q.method(), new URL(q.url()).pathname, q.postData() ? q.postDataJSON() : null)
     return r.fulfill({ status, headers, json })
+  })
+  // Google: signing in goes straight back to our page, and the folder is a map.
+  await ctx.route('https://accounts.google.com/**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    assert.equal(q.get('scope'), 'https://www.googleapis.com/auth/drive.appdata')
+    const say = googleSays === 'yes' ? { access_token: 'google-key', scope: q.get('scope')! } : { error: 'access_denied' }
+    return r.fulfill({ status: 302, headers: { location: `${q.get('redirect_uri')}#${new URLSearchParams({ ...say, state: q.get('state')! })}` } })
+  })
+  await ctx.route('https://www.googleapis.com/**', async (r) => {
+    const q = r.request()
+    const url = new URL(q.url())
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': '*' }
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers })
+    assert.equal(await q.headerValue('authorization'), 'Bearer google-key')
+    if (q.method() === 'POST') {
+      const [meta, body] = [...q.postData()!.matchAll(/^\{.*\}$/gm)].map((m) => JSON.parse(m[0]))
+      assert.deepEqual(meta.parents, ['appDataFolder'])
+      const id = `f${++fileNo}`
+      files.set(id, { name: meta.name, body })
+      return r.fulfill({ status: 200, headers, json: { id } })
+    }
+    const id = url.pathname.split('/files/')[1]
+    if (q.method() === 'DELETE') return files.delete(id!), r.fulfill({ status: 204, headers })
+    if (id) return r.fulfill({ status: 200, headers, json: files.get(id).body })
+    assert.equal(url.searchParams.get('spaces'), 'appDataFolder')
+    return r.fulfill({ status: 200, headers, json: { files: [...files].filter(([, f]) => url.searchParams.get('q')!.includes(f.name)).reverse().map(([x]) => ({ id: x })) } })
   })
   const page = await ctx.newPage()
   page.setDefaultTimeout(60_000)
@@ -241,6 +273,66 @@ try {
   assert.ok(!JSON.stringify(savedVault).includes(shown.replace(/-/g, '')) && !JSON.stringify(savedVault).includes(shown))
   await shot(page, '9-code-saved')
   step('a code is made, checked and saved, and the server never gets it')
+
+  // Google Drive: the half goes there, older copies go only once the new code is saved, and it comes back on a new phone.
+  googleOn = true
+  files.set('old', { name: `klyro-half-${WALLET}.json`, body: { type: 'klyro-half', v: 1, wallet: WALLET, createdAt: new Date(0).toISOString(), half: mine } })
+  files.set('other', { name: 'klyro-half-another.json', body: {} })
+  await page.goto('/app/security/recovery')
+  await page.getByRole('button', { name: 'Make a new code' }).click()
+  await page.getByRole('button', { name: 'Show my half' }).click()
+  const toDrive = page.getByRole('button', { name: 'Save my half to Google Drive' })
+  await toDrive.waitFor()
+  googleSays = 'no'
+  await toDrive.click()
+  await page.getByText('Google sign-in was cancelled.').first().waitFor()
+  assert.equal(files.size, 2)
+  googleSays = 'yes'
+  await page.getByLabel(/Add a password/).check()
+  await page.getByLabel('Backup password').fill('short')
+  assert.equal(await toDrive.isEnabled(), false)
+  await page.getByLabel('Backup password').fill('correct horse')
+  await shot(page, '10-drive-save')
+  const half = (await page.getByRole('list', { name: 'Your half of the recovery code' }).getByRole('listitem').allInnerTexts()).join('-')
+  await toDrive.click()
+  await page.getByText('Your half is in your Google Drive').first().waitFor()
+  await shot(page, '11-drive-saved')
+  assert.ok(files.has('old') && files.size === 3)
+  assert.ok(!JSON.stringify([...files.values()]).includes(half))
+  const before = savedVault
+  await page.getByRole('button', { name: /^Finish with/ }).click()
+  await page.getByText(/This device saved your half there/).waitFor()
+  assert.notEqual(savedVault, before)
+  assert.ok(!JSON.stringify(savedVault).includes(half))
+  for (let i = 0; i < 50 && files.has('old'); i++) await page.waitForTimeout(100)
+  assert.deepEqual([...files.keys()], ['other', 'f1'])
+  await shot(page, '12-drive-on')
+  step('half a code is kept in Google Drive behind a password, and the old copy goes only after the new code is saved')
+
+  // A stale copy beside the right one, as a replacement that stopped halfway would leave.
+  files.set('stale', { name: `klyro-half-${WALLET}.json`, body: { type: 'klyro-half', v: 1, wallet: WALLET, createdAt: new Date().toISOString(), half: mine } })
+  await page.goto('/recover-code')
+  await page.getByRole('button', { name: 'Get my half from Google Drive' }).click()
+  await page.getByText(/Found your half/).waitFor()
+  await shot(page, '13-drive-found')
+  await page.getByLabel('Backup password').fill('correct horse')
+  await page.getByRole('button', { name: 'Open my money' }).first().click()
+  await page.getByText('This code does not cover any money').waitFor()
+  step('on a new phone the half comes back from Google Drive and opens the wallet, past a stale copy')
+
+  await page.goto('/app/security/recovery')
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await page.getByRole('button', { name: 'Remove it' }).click()
+  await page.getByText('Removed from that Google Drive').first().waitFor()
+  assert.deepEqual([...files.keys()], ['other'])
+  step('it can be removed from Google Drive, and nothing else there is touched')
+
+  await page.evaluate(() => localStorage.clear())
+  await page.goto('/recover-code')
+  await page.getByRole('link', { name: /Get your Klyro account back/ }).click()
+  await page.getByText('Open your other networks').waitFor()
+  await shot(page, '14-lost-phone')
+  step('with no account on the phone yet, Drive sends people to get that back first')
 } catch (e) {
   for (const p of browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: join(SHOTS, 'failed.png'), fullPage: true }).catch(() => {})
   throw e

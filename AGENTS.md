@@ -94,7 +94,7 @@ What is switched on changes. Ask the server, not a document: `/health`, `/v1/cha
 - Validate input with zod through `@BodyReader()`, `@QueryReader()` or `@ZQuery()`.
 - Logging is pino: object first, `ctx.log.info({ id }, 'message')`.
 - Frontend: reuse `components/ui.tsx`, `TokenLogo`, `Modal` and `Toast`. Show a logo wherever a token or network is named. Device state is `useStore` / `setState` in `lib/store.ts`.
-- The frontend calls the Klyro API, not providers. Exceptions: `lib/gno*.ts` (Gno RPC and indexer) and the Solana RPC in `lib/solana.ts`.
+- The frontend calls the Klyro API, not providers. Exceptions: `lib/gno*.ts` (Gno RPC and indexer), the Solana RPC in `lib/solana.ts`, and Google Drive in `lib/drive.ts` (Klyro must never see that half).
 - Words on screen are plain and short: say what happened and what to do next.
 - Commits follow Conventional Commits, without AI attribution lines.
 
@@ -150,5 +150,5 @@ Run typecheck, build and lint for what you touched, plus the tests of that area.
 - `/v1/openapi.json` covers the original routes, not `/v1/stellar` or `/v1/connect`. Use the code map for routes and `llms.txt` for Connect.
 - EVM and Sui sends have no contract-enforced limits.
 - Backup passkeys (`components/DeviceNetworks.tsx`): Stellar takes them at once; EVM owners are synced per network (`/v1/evm/wallet/devices/prepare`); Bitcoin and Gno keys are sealed to the other passkey's PRF secret (`lib/backupPasskey.ts`, `service/passkey-vault.service.ts`) and cannot be taken back from a device; Sui keeps its address through address aliases (`service/sui/keep.ts`), off unless `SUI_KEEP_ADDRESS`, and until then its address changes with the devices.
-- Guardians and email recovery (`service/stellar/email-recovery.ts`, off unless `STELLAR_EMAIL_GUARDIAN_SECRET`) move only the Stellar account. Base, Monad, Bitcoin and Gno need the recovery code (`service/recovery-code.service.ts`, `frontend/src/lib/recoveryKey.ts`). Kept whole, it works at once for anyone who holds it. Kept in two halves (the default), the person has one and Klyro the other, and Klyro's goes only to a passkey the Stellar contract accepts now, so that contract's wait covers these networks too. On Sui the code is an address alias (`service/sui/code.ts`), off unless `SUI_KEEP_ADDRESS`.
+- Guardians and email recovery (`service/stellar/email-recovery.ts`, off unless `STELLAR_EMAIL_GUARDIAN_SECRET`) move only the Stellar account. Base, Monad, Bitcoin and Gno need the recovery code (`service/recovery-code.service.ts`, `frontend/src/lib/recoveryKey.ts`). Kept whole, it works at once for anyone who holds it. Kept in two halves (the default), the person has one and Klyro the other, and Klyro's goes only to a passkey the Stellar contract accepts now, so that contract's wait covers these networks too. The person can keep theirs in their own Google Drive (`lib/drive.ts`), off unless `GOOGLE_CLIENT_ID`. On Sui the code is an address alias (`service/sui/code.ts`), off unless `SUI_KEEP_ADDRESS`.
 - The Solana pieces of the docs say "not deployed". That is about the original program, not the product.

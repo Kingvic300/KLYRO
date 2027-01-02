@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Klyro</title>
+    <style>
+      body { margin: 0; min-height: 100dvh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif; text-align: center; padding: 24px; color-scheme: light dark }
+    </style>
+  </head>
+  <body>
+    <p>Done with Google. You can close this window and go back to Klyro.</p>
+    <!-- Where Google sign-in ends (src/lib/drive.ts). Nothing else may be loaded here: the address holds a key to the person's backup folder. -->
+    <script>
+      var answer = location.hash.slice(1) || location.search.slice(1)
+      history.replaceState(null, '', location.pathname)
+      var channel = new BroadcastChannel('klyro.google')
+      channel.postMessage(answer)
+      channel.close()
+      setTimeout(function () { window.close() }, 300)
+    </script>
+  </body>
+</html>

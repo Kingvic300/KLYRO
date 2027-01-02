@@ -9,6 +9,8 @@ import { evmOwnerOf, newCode, readCode, readHalf, splitCode, suiOwnerOf } from '
 import { explainPasskeyError } from '../lib/passkey'
 import { myAddress, myPasskey, rememberSuiCode, signSuiTransfer, sui, suiCodes, type EvmNetwork } from '../lib/stellar'
 import { useStore } from '../lib/store'
+import { rememberDrive } from '../lib/drive'
+import { DriveRow, SaveToDrive, useGoogle } from './DriveHalf'
 import { Busy, Spin } from './Spin'
 import { SignInPrompt, usePrivate } from './StellarGate'
 import { toast } from './Toast'
@@ -82,6 +84,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
   const [typed, setTyped] = useState('')
   const [off, setOff] = useState(false)
   const [busy, setBusy] = useState('')
+  const google = useGoogle()
   const { code } = home
   const run = async (what: string, f: () => Promise<unknown>) => {
     setBusy(what)
@@ -216,6 +219,7 @@ function Covered({ home, onMake, reload }: { home: Home; onMake: () => void; rel
         </ul>
       )}
       {missing && <p className="text-sm text-warn">Make a new code on the phone that holds your {home.btc && !code!.btc ? 'Bitcoin' : 'Gno'} wallet to cover it too.</p>}
+      {google && <DriveRow key={code?.evmOwner ?? ''} client={google} wallet={wallet} code={code} />}
       {off ? (
         <div className="space-y-3 rounded-xl border border-line p-4 text-sm">
           <p>Turn the code off? If you then lose every device, the money on these networks is gone. Your saved code stops working for Bitcoin and Gno at once. {evmNames(home.networks)} each need one more confirmation here.</p>
@@ -243,7 +247,10 @@ function Make({ home, onClose }: { home: Home; onClose: () => void }) {
   const [split, setSplit] = useState(true)
   /** What the person keeps. */
   const code = split ? halves.mine : full
-  const [step, setStep] = useState<'warn' | 'show' | 'check'>('warn')
+  const [step, setStep] = useState<'warn' | 'show' | 'check' | 'drive'>('warn')
+  const google = useGoogle()
+  /** Removes older copies from Drive. Only once the new code is saved: until then the old one is the one that works. */
+  const [tidy, setTidy] = useState<(() => Promise<void>) | null>(null)
   const [last, setLast] = useState('')
   const [busy, setBusy] = useState('')
   const groups = code.split('-')
@@ -274,6 +281,10 @@ function Make({ home, onClose }: { home: Home; onClose: () => void }) {
       const gnoHex = await keyOf('Gno', home.gno, (a) => gnoWalletKey(account!.passkey, a))
       setBusy('Confirm to save it…')
       await recoveryCode.save(secret, { v: 1, wallet, evm: home.evm?.address ?? null, btc: btcHex, gno: gnoHex }, split ? halves.klyro : undefined)
+      if (split && tidy) {
+        rememberDrive(wallet, evmOwnerOf(secret))
+        void tidy().catch(() => {})
+      }
       toast.success(split ? 'Klyro is guarding these networks with you' : 'Recovery code saved', home.networks.length ? 'Now cover each network that holds money.' : undefined)
       onClose()
     } catch (e) {
@@ -320,9 +331,21 @@ function Make({ home, onClose }: { home: Home; onClose: () => void }) {
           {groups.map((g, i) => <li key={i} className="rounded-xl bg-raise py-3 text-center font-mono text-base tracking-widest">{g}</li>)}
         </ol>
         <CopyText value={code} display={split ? 'Copy my half' : 'Copy the code'} />
-        <p className="text-dim">It is shown only now. Nothing is saved until the next step.</p>
-        <Button variant="primary" className="w-full" onClick={() => setStep('check')}>I have saved it</Button>
+        {split && google && <SaveToDrive client={google} wallet={wallet} half={code} onSaved={(f) => (setTidy(() => f), setStep('drive'))} />}
+        <p className="text-dim">It is shown only now. Nothing is saved with Klyro until the next step.</p>
+        <Button variant={split && google ? 'ghost' : 'primary'} className="w-full" onClick={() => setStep('check')}>{split && google ? 'I wrote it down instead' : 'I have saved it'}</Button>
         <Button className="w-full" onClick={onClose}>Cancel</Button>
+      </div>
+    )
+  if (step === 'drive')
+    return (
+      <div className="space-y-4 p-5 text-sm">
+        <p className="flex items-center gap-2 font-medium"><Check className="size-4 shrink-0 text-mint" aria-hidden /> Your half is in your Google Drive</p>
+        <p>One step left: give Klyro the other half. Until you do, nothing is protected.</p>
+        <p className="text-dim">Keep that Google account safe: turn on its 2-step verification. If email recovery also uses it, add a second guardian above, so one stolen account cannot start a recovery alone.</p>
+        <Button variant="primary" className="w-full" disabled={!!busy} onClick={save}>{busy ? <><Spin className="size-4" /> {busy}</> : 'Finish with fingerprint or face'}</Button>
+        <Button className="w-full" disabled={!!busy} onClick={() => setStep('show')}>See my half again</Button>
+        <Button variant="quiet" className="w-full" disabled={!!busy} onClick={onClose}>Cancel</Button>
       </div>
     )
   return (

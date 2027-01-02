@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { ArrowLeft, KeyRound } from 'lucide-react'
 import { Logo } from '../components/Logo'
+import { HalfFromDrive, useGoogle } from '../components/DriveHalf'
 import { reasonOf } from '../components/RecoveryCode'
 import { Spin } from '../components/Spin'
 import { toast } from '../components/Toast'
@@ -17,11 +18,11 @@ import { btcAddressOf } from '../lib/btc'
 import { buildSend, parseBtcAddress, planSend } from '../lib/btcSend'
 import { GNO } from '../lib/gno'
 import { FEE, gnoAddressOf, gnoBalance, gnoSend, gnotText, isGnoAddress } from '../lib/gnoChain'
-import { byCode, openVault, secretFrom, type CodeNetwork, type CodeSui } from '../lib/recoveryCode'
+import { byCode, openVault, secretFrom, secretFromAny, type CodeNetwork, type CodeSui } from '../lib/recoveryCode'
 import type { Vault } from '../lib/recoveryKey'
 import { deliver } from '../lib/sol'
 import { buildSol, parseSolAddress, planSol, SOL_DECIMALS, solSeed, solText, unitsText, type SolAsset, type SolInfo } from '../lib/solTx'
-import { evmCoins, evmWallet, StellarError, type EvmAsset, type EvmNetwork } from '../lib/stellar'
+import { evmCoins, evmWallet, myAddress, myPasskey, StellarError, type EvmAsset, type EvmNetwork } from '../lib/stellar'
 
 const SATS = 100_000_000
 const btcText = (sats: number) => (sats / SATS).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
@@ -49,14 +50,18 @@ export default function RecoverWithCode() {
   const secret = useRef<Uint8Array | null>(null)
   useEffect(() => () => void secret.current?.fill(0), [])
 
+  const google = useGoogle()
+  const wallet = myPasskey() ? myAddress() : null
+  const openWith = async (s: Uint8Array) => {
+    const [o, cfg] = await Promise.all([openVault(s), evmWallet.config().catch(() => null)])
+    secret.current = s
+    setTyped('')
+    setOpen({ vault: o.vault, sui: o.sui, networks: o.networks.map((n) => ({ ...n, net: cfg?.networks?.find((x) => x.id === n.id) })) })
+  }
   const read = async () => {
     setBusy(true)
     try {
-      const s = await secretFrom(typed)
-      const [o, cfg] = await Promise.all([openVault(s), evmWallet.config().catch(() => null)])
-      secret.current = s
-      setTyped('')
-      setOpen({ vault: o.vault, sui: o.sui, networks: o.networks.map((n) => ({ ...n, net: cfg?.networks?.find((x) => x.id === n.id) })) })
+      await openWith(await secretFrom(typed))
     } catch (e) {
       toast.error('Could not open it', reasonOf(e))
     } finally {
@@ -80,9 +85,18 @@ export default function RecoverWithCode() {
       ) : (
         <Panel>
           <div className="space-y-4 p-5">
+            {google && wallet && (
+              <>
+                <HalfFromDrive client={google} wallet={wallet} onHalves={async (h) => openWith(await secretFromAny(h))} />
+                <p className="text-center text-xs text-dim">or type it</p>
+              </>
+            )}
+            {google && !wallet && (
+              <p className="text-sm text-dim">Saved your half to Google Drive? <Link to="/recover-wallet" className="text-fg underline underline-offset-4">Get your Klyro account back on this phone first</Link>. Then it opens from here.</p>
+            )}
             <Field label="Recovery code or your half" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} />
             <p className="text-xs text-dim">Check that the address bar says {location.host}. What you type stays on this device: Klyro never receives it.</p>
-            <Button variant="primary" className="h-11 w-full" disabled={busy || !typed.trim()} onClick={read}>
+            <Button variant={google && wallet ? 'ghost' : 'primary'} className="h-11 w-full" disabled={busy || !typed.trim()} onClick={read}>
               {busy ? <Spin className="size-4" /> : <KeyRound className="size-4" />} {busy ? 'Opening…' : 'Open my money'}
             </Button>
           </div>

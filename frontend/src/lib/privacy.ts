@@ -3,7 +3,7 @@ import type { LegalDoc } from './legal'
 
 export const PRIVACY: LegalDoc = {
   title: 'Privacy policy',
-  updated: '2026-12-30',
+  updated: '2027-01-02',
   intro: 'What Klyro knows about you, where it came from, who else sees it, how long it stays and how to get rid of it. It covers the Klyro app, website, payment pages, developer console and API.',
   short: [
     ['Making an account takes no name', 'You can open an account, receive and send without giving a name, email or phone number.'],
@@ -132,6 +132,7 @@ export const PRIVACY: LegalDoc = {
     ] },
     { id: 'recovery', title: 'Recovery backups', body: [
       'A recovery code protects your wallets on Base, Monad, Injective, Bitcoin and Gno.land, and on Sui where we have switched that on. Your device encrypts the needed keys with that code before sending us the result. We hold the locked copy and addresses made from the code; we never see the whole code, so we cannot open the copy or replace a code you lost. If you choose two halves, we also keep one of them, which opens nothing without yours.',
+      'Where we have switched it on, you can keep your half in your own Google Drive. Your device then asks Google for access to one hidden folder that only Klyro’s app uses, and sends the half straight there. Klyro’s servers never receive the half, your Google name or email, or anything else in your Drive. You can remove it in Security, Recovery, or in your Google Drive settings.',
       'Guardians you name are recorded on the public Stellar network by address. Someone looking at your account there can see that it has guardians.',
     ] },
     { id: 'automatic', title: 'Decisions made by software', body: [
